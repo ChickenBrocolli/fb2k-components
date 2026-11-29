@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "info_lines.h"
+#include "groups/info_lines.h"
 
 namespace {
 
@@ -53,26 +53,26 @@ void EveryItemIsFound() {
 }
 
 void ChoicesAreKeptByPresetName() {
-	InfoLineChoices choices;
-	SetPickedInfoLines(choices, "Album / Disc", Entries({ "@date" }));
-	CHECK(PickedInfoLines(choices, "album / disc") == Entries({ "@date" }));
-	SetPickedInfoLines(choices, "Album / Disc", Entries());
-	CHECK(PickedInfoLines(choices, "Album / Disc") == Entries());
-	SetPickedInfoLines(choices, "Album / Disc", std::nullopt);
-	CHECK(!PickedInfoLines(choices, "Album / Disc"));
+	PresetLists choices;
+	SetListOfPreset(choices, "Album / Disc", Entries({ "@date" }));
+	CHECK(ListOfPreset(choices, "album / disc") == Entries({ "@date" }));
+	SetListOfPreset(choices, "Album / Disc", Entries());
+	CHECK(ListOfPreset(choices, "Album / Disc") == Entries());
+	SetListOfPreset(choices, "Album / Disc", std::nullopt);
+	CHECK(!ListOfPreset(choices, "Album / Disc"));
 }
 
 void ChoicesFollowRenamesAndForgetDeletedPresets() {
-	const InfoLineChoices choices = { { "Old", { "@date" } }, { "Gone", { "@codec" } } };
+	const PresetLists choices = { { "Old", { "@date" } }, { "Gone", { "@codec" } } };
 	const std::vector<GroupPreset> presets = { { "New", "", "", "", false, {} } };
-	const InfoLineChoices after = InfoLinesAfterPresetChange(choices, presets, { { "Old", "New" } });
+	const PresetLists after = ListsAfterPresetChange(choices, presets, { { "Old", "New" } });
 	CHECK(after.size() == 1);
 	CHECK(after[0].first == "New" && after[0].second == Entries({ "@date" }));
 }
 
 void ChoicesSurviveSaving() {
-	const InfoLineChoices choices = { { "Album / Disc", { "@date", "Mood [%mood%]" } }, { "Artist / Cover", {} } };
-	CHECK(ParseInfoLines(SerializeInfoLines(choices)) == choices);
+	const PresetLists choices = { { "Album / Disc", { "@date", "Mood [%mood%]" } }, { "Artist / Cover", {} } };
+	CHECK(ParsePresetLists(SerializePresetLists(choices)) == choices);
 }
 
 // A line cut out of a pattern stands alone, so it shows its own value when an earlier line gives nothing.

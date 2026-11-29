@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "check.h"
-#include "column_def.h"
+#include "columns/column_def.h"
 
 namespace {
 

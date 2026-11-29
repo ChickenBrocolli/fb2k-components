@@ -1,6 +1,6 @@
 #include "check.h"
 
-#include "column_places.h"
+#include "columns/column_places.h"
 
 namespace {
 

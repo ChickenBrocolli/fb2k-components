@@ -36,6 +36,7 @@
 #define IDC_PRESET_DOWN             1116
 #define IDC_PRESET_SORT             1117
 #define IDC_PRESET_SORT_INSERT      1118
+#define IDC_PRESET_ADD_NEW          1119
 
 #define IDD_PREFERENCES      103
 
@@ -58,6 +59,7 @@
 #define IDC_PREF_DIM_BRACKETS       1218
 #define IDC_PREF_SORT_ON_CLICK      1219
 #define IDC_PREF_SCROLL_PER_LIST    1220
+#define IDC_PREF_COLLAPSE_NO_ART    1290
 #define IDC_PREF_BOLD_PLAYING       1221
 #define IDC_PREF_LANGUAGE           1223
 #define IDC_PREF_TEXT_RENDERING     1249

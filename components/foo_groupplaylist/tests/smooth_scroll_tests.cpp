@@ -1,8 +1,9 @@
+#include <cmath>
 #include <limits>
 
 #include "check.h"
 
-#include "smooth_scroll_math.h"
+#include "scrolling/smooth_scroll_math.h"
 
 using namespace smooth_scroll;
 
@@ -166,6 +167,32 @@ void PaintingSkipsOnlyTheWholeRefreshesItTakes() {
 	CHECK(RefreshesToSkip(5.0, std::numeric_limits<double>::max()) == 0);
 }
 
+// As fast as the list control's own drop scrolling, a 25 ms step at a time, and still outside the zone.
+void DropScrollingKeepsTheListControlsSpeed() {
+	CHECK(DropScrollSpeedPxPerMs(0, 38, 96) == 0);
+	CHECK(DropScrollSpeedPxPerMs(10, 0, 96) == 0);
+	CHECK(std::abs(DropScrollSpeedPxPerMs(38, 38, 96) * 25.0 - std::pow(38.0, 1.1) * 0.33) < 1e-9);
+	CHECK(DropScrollSpeedPxPerMs(10, 38, 96) < DropScrollSpeedPxPerMs(30, 38, 96));
+	CHECK(DropScrollSpeedPxPerMs(60, 38, 96) == DropScrollSpeedPxPerMs(38, 38, 96));
+	// At 192 DPI the zone and the step are twice as large in pixels.
+	CHECK(std::abs(DropScrollSpeedPxPerMs(76, 76, 192) - 2 * DropScrollSpeedPxPerMs(38, 38, 96)) < 1e-9);
+}
+
+void HoldingAtTheEdgeSpeedsUp() {
+	CHECK(DropScrollAcceleration(0) == 1.0);
+	CHECK(DropScrollAcceleration(kDropScrollAccelerateAfterMs) == 1.0);
+	CHECK(DropScrollAcceleration(kDropScrollAccelerateAfterMs + kDropScrollAccelerateOverMs / 2) == 2.0);
+	CHECK(DropScrollAcceleration(kDropScrollAccelerateAfterMs + kDropScrollAccelerateOverMs) == kDropScrollMaxAcceleration);
+	CHECK(DropScrollAcceleration(60000) == kDropScrollMaxAcceleration);
+}
+
+void DropScrollingEasesIntoItsSpeed() {
+	const double after = EaseDropScrollSpeed(0, 1.0, 16);
+	CHECK(after > 0 && after < 0.5);
+	CHECK(std::abs(EaseDropScrollSpeed(0, 1.0, 1000) - 1.0) < 1e-6);
+	CHECK(EaseDropScrollSpeed(0.5, 0.5, 16) == 0.5);
+}
+
 } // namespace
 
 void RunSmoothScrollTests() {
@@ -181,4 +208,7 @@ void RunSmoothScrollTests() {
 	TheQuickGapDecidesWhichNotchesAccelerate();
 	TheStepAndTheMaximumShapeTheAcceleration();
 	PaintingSkipsOnlyTheWholeRefreshesItTakes();
+	DropScrollingKeepsTheListControlsSpeed();
+	HoldingAtTheEdgeSpeedsUp();
+	DropScrollingEasesIntoItsSpeed();
 }

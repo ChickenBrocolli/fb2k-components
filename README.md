@@ -6,17 +6,17 @@ Components for foobar2000 64-bit, written from scratch.
 
 | Component | What it is | Version |
 |---|---|---|
-| [GroupPlaylist](components/foo_groupplaylist/README.md) (`foo_groupplaylist`) | A playlist view that groups tracks, for example by album, with the album art beside each group. A 64-bit alternative to SimPlaylist. | 0.11.1 |
+| [GroupPlaylist](components/foo_groupplaylist/README.md) (`foo_groupplaylist`) | A playlist view that groups tracks, for example by album, with the album art beside each group. A 64-bit alternative to SimPlaylist. | 0.12.0 |
 
 ![GroupPlaylist](components/foo_groupplaylist/screenshots/overview.png)
 
-Download a component from the [Releases](https://github.com/ChickenBrocolli/fb2k-components/releases) page. Each release is named after its component, for example `foo_groupplaylist-v0.11.1`. How to install and use each component is in its own README.
+Download a component from the [Releases](https://github.com/ChickenBrocolli/fb2k-components/releases) page. Each release is named after its component, for example `foo_groupplaylist-v0.12.0`. How to install and use each component is in its own README.
 
 These components are not affiliated with the authors of the components they replace.
 
 ## Requirements
 
-- foobar2000 v2.0 or newer, 64-bit
+- foobar2000 v2.0 or newer, 64-bit (GroupPlaylist 0.12.0 also includes a trial 32-bit build)
 - Default User Interface
 
 ## Repository layout

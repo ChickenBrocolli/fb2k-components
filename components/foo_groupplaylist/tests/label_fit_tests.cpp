@@ -1,5 +1,5 @@
 #include "check.h"
-#include "label_fit.h"
+#include "text/label_fit.h"
 
 namespace {
 

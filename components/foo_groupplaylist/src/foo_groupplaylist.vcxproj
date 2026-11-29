@@ -9,6 +9,14 @@
       <Configuration>Release</Configuration>
       <Platform>x64</Platform>
     </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectGuid>{A121E8D4-6178-41FE-9CE8-6893911701F8}</ProjectGuid>
@@ -29,6 +37,8 @@
   <PropertyGroup>
     <OutDir>$(RepoRoot)build\$(Configuration)\</OutDir>
     <IntDir>$(RepoRoot)build\obj\$(ProjectName)\$(Configuration)\</IntDir>
+    <OutDir Condition="'$(Platform)'=='Win32'">$(RepoRoot)build\Win32\$(Configuration)\</OutDir>
+    <IntDir Condition="'$(Platform)'=='Win32'">$(RepoRoot)build\obj\$(ProjectName)\Win32\$(Configuration)\</IntDir>
     <LinkIncremental Condition="'$(Configuration)'=='Debug'">true</LinkIncremental>
     <LinkIncremental Condition="'$(Configuration)'=='Release'">false</LinkIncremental>
   </PropertyGroup>
@@ -39,7 +49,7 @@
       <WarningLevel>Level3</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
-      <AdditionalIncludeDirectories>$(SdkRoot);$(SdkRoot)foobar2000;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory);$(SdkRoot);$(SdkRoot)foobar2000;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <FloatingPointModel>Fast</FloatingPointModel>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -72,71 +82,83 @@
     <ClCompile Include="PCH.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="column_store.cpp" />
+    <ClCompile Include="columns\column_store.cpp" />
     <ClCompile Include="component.cpp" />
-    <ClCompile Include="cover_cache.cpp" />
-    <ClCompile Include="emoji_table.cpp" />
-    <ClCompile Include="columns_page.cpp" />
-    <ClCompile Include="groups_page.cpp" />
-    <ClCompile Include="info_lines_popup.cpp" />
-    <ClCompile Include="scrolling_page.cpp" />
-    <ClCompile Include="settings_transfer.cpp" />
-    <ClCompile Include="panel.cpp" />
-    <ClCompile Include="pattern_tools.cpp" />
-    <ClCompile Include="playlist_view.cpp" />
-    <ClCompile Include="preferences_page.cpp" />
-    <ClCompile Include="preset_store.cpp" />
-    <ClCompile Include="rating_page.cpp" />
-    <ClCompile Include="rating_store.cpp" />
-    <ClCompile Include="smooth_scroll.cpp" />
-    <ClCompile Include="text_painter.cpp" />
-    <ClCompile Include="text_rendering.cpp" />
-    <ClCompile Include="track_menu.cpp" />
-    <ClCompile Include="track_store.cpp" />
-    <ClCompile Include="ui_language.cpp" />
-    <ClCompile Include="view_settings.cpp" />
+    <ClCompile Include="view\cover_cache.cpp" />
+    <ClCompile Include="text\emoji_table.cpp" />
+    <ClCompile Include="preferences\columns_page.cpp" />
+    <ClCompile Include="preferences\groups_page.cpp" />
+    <ClCompile Include="view\info_lines_popup.cpp" />
+    <ClCompile Include="preferences\scrolling_page.cpp" />
+    <ClCompile Include="preferences\settings_transfer.cpp" />
+    <ClCompile Include="view\panel.cpp" />
+    <ClCompile Include="preferences\pattern_tools.cpp" />
+    <ClCompile Include="view\playlist_view.cpp" />
+    <ClCompile Include="view\playlist_view_column_drag.cpp" />
+    <ClCompile Include="view\playlist_view_column_widths.cpp" />
+    <ClCompile Include="view\playlist_view_columns.cpp" />
+    <ClCompile Include="view\playlist_view_covers.cpp" />
+    <ClCompile Include="view\playlist_view_dragdrop.cpp" />
+    <ClCompile Include="view\playlist_view_groups.cpp" />
+    <ClCompile Include="view\playlist_view_paint.cpp" />
+    <ClCompile Include="view\playlist_view_rating.cpp" />
+    <ClCompile Include="view\playlist_view_scroll.cpp" />
+    <ClCompile Include="view\playlist_view_settings.cpp" />
+    <ClCompile Include="view\playlist_view_sort.cpp" />
+    <ClCompile Include="preferences\preferences_page.cpp" />
+    <ClCompile Include="groups\preset_store.cpp" />
+    <ClCompile Include="preferences\rating_page.cpp" />
+    <ClCompile Include="ratings\rating_store.cpp" />
+    <ClCompile Include="scrolling\smooth_scroll.cpp" />
+    <ClCompile Include="text\text_painter.cpp" />
+    <ClCompile Include="text\text_rendering.cpp" />
+    <ClCompile Include="view\track_menu.cpp" />
+    <ClCompile Include="ratings\track_store.cpp" />
+    <ClCompile Include="language\ui_language.cpp" />
+    <ClCompile Include="settings\view_settings.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="column_def.h" />
-    <ClInclude Include="column_drag.h" />
-    <ClInclude Include="effects.h" />
-    <ClInclude Include="info_lines.h" />
-    <ClInclude Include="info_lines_popup.h" />
-    <ClInclude Include="column_fit.h" />
-    <ClInclude Include="column_places.h" />
-    <ClInclude Include="header_sort.h" />
-    <ClInclude Include="selection_order.h" />
-    <ClInclude Include="text_painter.h" />
-    <ClInclude Include="text_rendering.h" />
-    <ClInclude Include="track_menu.h" />
-    <ClInclude Include="track_record.h" />
-    <ClInclude Include="track_store.h" />
-    <ClInclude Include="scroll_presets.h" />
-    <ClInclude Include="settings_file.h" />
-    <ClInclude Include="settings_transfer.h" />
-    <ClInclude Include="column_store.h" />
-    <ClInclude Include="checked_list.h" />
-    <ClInclude Include="link_button.h" />
+    <ClInclude Include="columns\column_def.h" />
+    <ClInclude Include="columns\column_drag.h" />
+    <ClInclude Include="common\effects.h" />
+    <ClInclude Include="groups\info_lines.h" />
+    <ClInclude Include="view\info_lines_popup.h" />
+    <ClInclude Include="columns\column_fit.h" />
+    <ClInclude Include="columns\column_places.h" />
+    <ClInclude Include="columns\header_sort.h" />
+    <ClInclude Include="view\selection_order.h" />
+    <ClInclude Include="text\text_painter.h" />
+    <ClInclude Include="text\text_rendering.h" />
+    <ClInclude Include="view\track_menu.h" />
+    <ClInclude Include="ratings\track_record.h" />
+    <ClInclude Include="ratings\track_store.h" />
+    <ClInclude Include="settings\scroll_presets.h" />
+    <ClInclude Include="common\settings_file.h" />
+    <ClInclude Include="preferences\settings_transfer.h" />
+    <ClInclude Include="columns\column_store.h" />
+    <ClInclude Include="controls\checked_list.h" />
+    <ClInclude Include="controls\link_button.h" />
     <ClInclude Include="resource.h" />
-    <ClInclude Include="cover_cache.h" />
-    <ClInclude Include="emoji_table.h" />
-    <ClInclude Include="group_preset.h" />
-    <ClInclude Include="preferences_pages.h" />
-    <ClInclude Include="group_model.h" />
-    <ClInclude Include="pattern_tools.h" />
-    <ClInclude Include="playlist_view.h" />
-    <ClInclude Include="preset_store.h" />
-    <ClInclude Include="rating_cell.h" />
-    <ClInclude Include="rating_store.h" />
-    <ClInclude Include="smooth_scroll.h" />
-    <ClInclude Include="smooth_scroll_math.h" />
-    <ClInclude Include="ui_language.h" />
-    <ClInclude Include="ui_text.h" />
-    <ClInclude Include="view_settings.h" />
-    <ClInclude Include="view_settings_rules.h" />
+    <ClInclude Include="view\cover_cache.h" />
+    <ClInclude Include="text\emoji_table.h" />
+    <ClInclude Include="groups\group_preset.h" />
+    <ClInclude Include="settings\preferences_pages.h" />
+    <ClInclude Include="groups\group_model.h" />
+    <ClInclude Include="preferences\pattern_tools.h" />
+    <ClInclude Include="view\playlist_view.h" />
+    <ClInclude Include="view\playlist_view_internal.h" />
+    <ClInclude Include="groups\preset_store.h" />
+    <ClInclude Include="ratings\rating_cell.h" />
+    <ClInclude Include="ratings\rating_store.h" />
+    <ClInclude Include="scrolling\smooth_scroll.h" />
+    <ClInclude Include="scrolling\smooth_scroll_math.h" />
+    <ClInclude Include="language\ui_language.h" />
+    <ClInclude Include="language\ui_text.h" />
+    <ClInclude Include="settings\view_settings.h" />
+    <ClInclude Include="settings\view_settings_rules.h" />
     <ClInclude Include="stdafx.h" />
-    <ClInclude Include="tab_lines.h" />
-    <ClInclude Include="text_parts.h" />
+    <ClInclude Include="common\tab_lines.h" />
+    <ClInclude Include="text\text_parts.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="foo_groupplaylist.rc" />

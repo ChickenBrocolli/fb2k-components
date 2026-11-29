@@ -1,6 +1,7 @@
 foobar2000_SDK/
 foobar2000_x64/
 foobar2000_x64_test/
+foobar2000_x32_test/
 downloads/
 third_party/
 testdata/
@@ -23,3 +24,6 @@ ipch/
 *.log
 dist/
 publish/
+
+# Forum and Reddit feedback collected by the user, kept out of git
+.feedback/

@@ -2,7 +2,7 @@
 
 #include <numeric>
 
-#include "column_fit.h"
+#include "columns/column_fit.h"
 
 namespace {
 

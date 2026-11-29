@@ -39,6 +39,7 @@ The albums in the screenshots are made up: `tools\make-screenshot-tracks.ps1` wr
 ## Requirements
 
 - foobar2000 v2.0 or newer, **64-bit**. Tested with foobar2000 v2.26.3 on Windows 11, at 100% and 150% display scaling.
+- Version 0.12.0 also includes a 32-bit build for foobar2000 v2.x 32-bit, as a one-time trial. It has only had a quick check. For now, the 32-bit build will be updated only with stable releases; other releases are 64-bit only.
 - Default User Interface. Columns UI is not supported.
 
 ## Install
@@ -77,12 +78,14 @@ Right-click a **column title** to open the panel menu:
 Other things you can do in the panel:
 
 - Click an album cover to select the tracks under it. Double-click it to play them.
-- Right-click an album cover to reload its art or open its folder. A group without album art shows nothing there. Right-click that empty place and tick **Show foobar2000's stub image**, which the menu lists only there, to show the picture set under *Preferences → Display → Album art → Stub image path*. Nothing shows while that path is empty. After changing the path, press F5 in the panel. Off by default; it applies to every panel.
+- Right-click an album cover to reload its art or open its folder. A group without album art shows the picture set under *Preferences → Display → Album art → Stub image path*, or nothing while that path is empty. After changing the path, press F5 in the panel.
+- When the track count and length show on label rows, right-click a label row and untick **Show track count and length on this line** to hide them on that line of every group, for example on the album line but not on the disc line. The choice is kept for each preset.
+- Column, header, label and cover patterns take foobar2000's colour marks as the Default UI playlist does: `<text>` is dimmer and `>text<` brighter, up to three steps each way (`<<text>>`, `>>>text<<<`). A `<` or `>` inside quotes or in a tag stays as it is.
 - Right-click the album info beside a cover to tick the lines to show, such as year, codec or sample rate, without typing a pattern, and drag the rows to change their order. Each line shows what it gives for that album, and a change shows at once. One line always stays ticked. The choice is kept for each preset and does not change which tracks share a cover. **As in the pattern** goes back to the cover pattern of the preset on the Groups page.
 - Right-click the tracks for **Play**, **Remove**, **Crop**, **Sort**, **Cut**, **Copy** and **Paste**, followed by the usual foobar2000 commands. **Sort** changes the order of the selected tracks only: by a title formatting pattern you type, at random, reversed, or by album, artist, file path, title or track number. **Edit > Undo** (Ctrl+Z) undoes these changes.
 - Double-click a group header to play the group.
 - Drag a group header or a disc label to move the whole group or disc. A group goes only between groups, a disc only between discs.
-- Click a column title to sort the playlist by that column, and click again to reverse. A small arrow on the title shows the direction for a few seconds. Click the empty title above the covers, or pick a preset under **Groups** right after such a sort, to return to the preset's order. **Edit > Undo** (Ctrl+Z) undoes a sort.
+- Click a column title to sort the playlist by that column, and click again to reverse. A small arrow on the title shows the direction for a few seconds, then fades out. Click the empty title above the covers, or pick a preset under **Groups** right after such a sort, to return to the preset's order. **Edit > Undo** (Ctrl+Z) undoes a sort.
 - Hold **Ctrl** and turn the mouse wheel to make the album art larger or smaller, or drag the right edge of the empty title above the covers.
 - Drag the empty title above the covers, or the one above the album text beside them, to move that column anywhere among the other columns, for example the covers to the right end. Each panel keeps its own order.
 - On the playing track, click the **Duration** cell to switch between the time played and the time left.
@@ -92,7 +95,7 @@ Other things you can do in the panel:
 Open **File > Preferences > Tools > GroupPlaylist**. A change on this page shows in the panels at once, so you can try it out. **Apply** or **OK** saves it, and **Cancel** puts the saved settings back. **Language** and **Text rendering** change only on **Apply**.
 
 - **Fonts**: your own fonts for the tracks and for the group headers. Without them the panel uses the Default UI playlist font.
-- **Colours and sizes**: the group header and label text follow foobar2000's highlight colour (Default UI colours) unless you tick **Own header colour** or **Own label colour** and pick one; extra row height, album art size.
+- **Colours and sizes**: the group header and label text follow foobar2000's highlight colour (Default UI colours) unless you tick **Own header colour** or **Own label colour** and pick one; extra row height, album art size, and **Leave no empty cover space for groups without album art** (off by default; when on, a group without art and without a stub image is only as tall as its info lines).
 - **Language**: **Automatic** follows the Windows display language (Korean on Korean Windows, English otherwise). **English** and **한국어** choose one. After **Apply** the panel and the page change at once. Reopen Preferences to see the page names in the new language.
 - **Text rendering**: **Automatic (recommended)** draws text with DirectWrite, which shows colour emoji, and switches to GDI when foobar2000 runs under Wine (Linux, or macOS through CrossOver and the like), where DirectWrite can crash and leave the column titles blank. **DirectWrite** and **GDI** choose one. GDI shows emoji in black and white. After **Apply** the panels change at once.
 - **Behaviour**: remember the group preset, the scroll position and the column layout of each playlist (the column layout is off by default; when on, a column change stays with the playlist it was made in, and playlists never changed keep the panel's columns), sort by clicking a column title, drag column titles to reorder the columns (with or without animation), show or hide the column titles, dim text in brackets such as `(Remastered)`, show the playing track in bold, and show the track count and length on group headers, on label rows or on both (it can also be turned off).
@@ -143,7 +146,7 @@ An autoplaylist updates when tracks change. A query on dates, such as the last y
 
 ## Known limitations
 
-- 64-bit foobar2000 only.
+- Made for 64-bit foobar2000. The 32-bit build in 0.12.0 is a trial. foobar2000 v1.x is not supported.
 - foobar2000 draws at the display scaling of the main monitor. On a second monitor with a different scaling, Windows enlarges or shrinks the window, so it can look slightly blurred.
 
 ## License
@@ -158,4 +161,4 @@ You need Visual Studio 2022 (or its Build Tools) with the C++ desktop workload.
 
 1. Put the [foobar2000 SDK](https://www.foobar2000.org/SDK) in `foobar2000_SDK/` at the root of the repository.
 2. Put the contents of the [WTL NuGet package](https://www.nuget.org/packages/wtl) (version 10) in `third_party/wtl/`.
-3. From the root of the repository, run `tools\package.ps1` in PowerShell. It checks that every interface text has a Korean text, runs the unit tests, builds the Release DLL, and writes `dist\foo_groupplaylist-<version>.fb2k-component`.
+3. From the root of the repository, run `tools\package.ps1` in PowerShell. It checks that every interface text has a Korean text, runs the unit tests, builds the Release DLL, and writes `dist\foo_groupplaylist-<version>.fb2k-component`. Add `-Win32` to put the 32-bit DLL in the package too.

@@ -2,7 +2,7 @@
 #include <vector>
 
 #include "check.h"
-#include "group_model.h"
+#include "groups/group_model.h"
 
 namespace {
 

@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "check.h"
-#include "group_preset.h"
+#include "groups/group_preset.h"
 
 namespace {
 

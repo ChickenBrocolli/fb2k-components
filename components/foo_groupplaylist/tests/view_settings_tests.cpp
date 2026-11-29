@@ -1,5 +1,5 @@
 #include "check.h"
-#include "view_settings_rules.h"
+#include "settings/view_settings_rules.h"
 
 namespace {
 

@@ -3,8 +3,8 @@
 #include <set>
 #include <string>
 
-#include "column_def.h"
-#include "ui_text.h"
+#include "columns/column_def.h"
+#include "language/ui_text.h"
 
 namespace {
 

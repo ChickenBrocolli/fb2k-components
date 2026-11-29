@@ -1,5 +1,7 @@
 param(
 	[ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
+	# Win32 builds the 32-bit DLL and deploys it to the 32-bit test foobar2000.
+	[ValidateSet('x64', 'Win32')] [string] $Platform = 'x64',
 	[switch] $Start,
 	# Checks and builds only, for tools\package.ps1.
 	[switch] $NoDeploy
@@ -8,10 +10,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'components\foo_groupplaylist\src\foo_groupplaylist.vcxproj'
-$foobarDir = Join-Path $repo 'foobar2000_x64_test'
+if ($Platform -eq 'x64') {
+	$foobarDir = Join-Path $repo 'foobar2000_x64_test'
+	$componentDir = Join-Path $foobarDir 'profile\user-components-x64\foo_groupplaylist'
+	$builtDll = Join-Path $repo "build\$Configuration\foo_groupplaylist.dll"
+} else {
+	$foobarDir = Join-Path $repo 'foobar2000_x32_test'
+	$componentDir = Join-Path $foobarDir 'profile\user-components\foo_groupplaylist'
+	$builtDll = Join-Path $repo "build\Win32\$Configuration\foo_groupplaylist.dll"
+}
 $foobarExe = Join-Path $foobarDir 'foobar2000.exe'
-$componentDir = Join-Path $foobarDir 'profile\user-components-x64\foo_groupplaylist'
-$builtDll = Join-Path $repo "build\$Configuration\foo_groupplaylist.dll"
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $msbuild = & $vswhere -products * -latest -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
@@ -23,7 +31,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Some interface texts have no Korean text. Noth
 & (Join-Path $PSScriptRoot 'run-tests.ps1') -Configuration $Configuration
 if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed. Nothing was deployed.' }
 
-& $msbuild $project /p:Configuration=$Configuration /p:Platform=x64 /m /nologo /v:minimal '/clp:Summary;ErrorsOnly'
+& $msbuild $project /p:Configuration=$Configuration /p:Platform=$Platform /m /nologo /v:minimal '/clp:Summary;ErrorsOnly'
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE." }
 
 if ($NoDeploy) { return }

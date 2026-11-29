@@ -1,5 +1,5 @@
 #include "check.h"
-#include "rating_cell.h"
+#include "ratings/rating_cell.h"
 
 namespace {
 

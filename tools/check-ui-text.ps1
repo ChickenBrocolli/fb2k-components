@@ -8,7 +8,7 @@ $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'components\foo_groupplay
 $literal = '"((?:[^"\\]|\\.)*)"'
 
 $keys = @{}
-foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'ui_text.h')) {
+foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'language\ui_text.h')) {
 	if ($line -match "^\s*\{ $literal,") { $keys[$Matches[1]] = $true }
 }
 
@@ -31,7 +31,7 @@ foreach ($file in Get-ChildItem $source -Include *.cpp, *.h -Recurse | Where-Obj
 		}
 	}
 }
-foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'pattern_tools.cpp')) {
+foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'preferences\pattern_tools.cpp')) {
 	if ($line -match "^\s*\{ $literal,") { Want $Matches[1] 'pattern_tools.cpp' }
 }
 

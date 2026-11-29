@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "check.h"
-#include "view_settings_fields.h"
+#include "settings/view_settings_fields.h"
 
 namespace {
 
@@ -39,7 +39,7 @@ void EverySettingIsInTheList() {
 void KeysAndStoreNumbersAreUniqueAndAvoidTheRetiredOnes() {
 	std::set<std::string> keys;
 	std::set<int> stores;
-	const std::set<int> keptApart = { 15, 17, 18, 19, 20, 21, 22, 23, 24, 27 };
+	const std::set<int> keptApart = { 15, 17, 18, 19, 20, 21, 22, 23, 24, 27, 39 };
 	VisitViewSettings([&](const auto& field) {
 		CHECK(keys.insert(field.key).second);
 		CHECK(stores.insert(field.guidIndex).second);
@@ -68,8 +68,7 @@ ViewSettings EverySettingChanged() {
 }
 
 bool SameEverywhere(const ViewSettings& a, const ViewSettings& b) {
-	return SameSettings(a, b, SettingsPage::Main) && SameSettings(a, b, SettingsPage::Scrolling) && SameSettings(a, b, SettingsPage::Ratings)
-		&& SameSettings(a, b, SettingsPage::PanelMenu);
+	return SameSettings(a, b, SettingsPage::Main) && SameSettings(a, b, SettingsPage::Scrolling) && SameSettings(a, b, SettingsPage::Ratings);
 }
 
 void EverySettingSurvivesASettingsFile() {
@@ -77,11 +76,9 @@ void EverySettingSurvivesASettingsFile() {
 	CHECK(!SameSettings(changed, ViewSettings{}, SettingsPage::Main));
 	CHECK(!SameSettings(changed, ViewSettings{}, SettingsPage::Scrolling));
 	CHECK(!SameSettings(changed, ViewSettings{}, SettingsPage::Ratings));
-	CHECK(!SameSettings(changed, ViewSettings{}, SettingsPage::PanelMenu));
 
 	SettingsWriter out;
 	WriteViewSettings(out, changed, SettingsPage::Main);
-	WriteViewSettings(out, changed, SettingsPage::PanelMenu);
 	WriteViewSettings(out, changed, SettingsPage::Ratings);
 	WriteViewSettings(out, changed, SettingsPage::Scrolling);
 	const std::optional<SettingsEntries> entries = ParseSettingsText(out.Text());
@@ -95,7 +92,8 @@ void EverySettingSurvivesASettingsFile() {
 void ASettingTheFileDoesNotHaveStaysAsItWas() {
 	const ViewSettings changed = EverySettingChanged();
 	ViewSettings read = changed;
-	ReadViewSettings(*ParseSettingsText("format = GroupPlaylist settings\nrowPadding = 999\nlikeStyle = 7\n"), read);
+	// stubForMissingArt was a setting of 0.11.x, and files exported then hold it.
+	ReadViewSettings(*ParseSettingsText("format = GroupPlaylist settings\nrowPadding = 999\nlikeStyle = 7\nstubForMissingArt = 1\n"), read);
 	CHECK(read.rowPadding == kMaxRowPadding);
 	CHECK(read.likeStyle == LikeStyle::Emoji);
 	read.rowPadding = changed.rowPadding;
@@ -156,7 +154,7 @@ void TheKeysAndStoreNumbersNeverChange() {
 		{ "customTrackFont", 2, "bool" }, { "trackFont", 3, "font" }, { "customHeaderFont", 4, "bool" },
 		{ "headerFont", 5, "font" }, { "headerColor", 6, "color" }, { "labelColor", 7, "color" },
 		{ "customHeaderColor", 29, "own color" }, { "customLabelColor", 30, "own color" }, { "rowPadding", 8, "int" },
-		{ "coverSize", 9, "int" }, { "stubForMissingArt", 39, "bool" }, { "presetPerPlaylist", 10, "bool" }, { "scrollPerPlaylist", 13, "bool" },
+		{ "coverSize", 9, "int" }, { "collapseMissingArt", 40, "bool" }, { "presetPerPlaylist", 10, "bool" }, { "scrollPerPlaylist", 13, "bool" },
 		{ "columnsPerPlaylist", 37, "bool" }, { "sortOnHeaderClick", 12, "bool" }, { "dragColumns", 25, "bool" },
 		{ "animateColumnMoves", 38, "bool" },
 		{ "showColumnHeaders", 36, "bool" }, { "dimBrackets", 11, "bool" }, { "showTrackSummary", 26, "bool" },
@@ -210,18 +208,7 @@ void SameViewSettingsSeesASettingOfEveryPage() {
 
 } // namespace
 
-// A setting made in a panel's menu only (the stub image of the cover menu) is on no preferences page, so Reset page
-// and Apply of the main page, which copy that page's settings over the saved ones, leave it as it was.
-void APageLeavesAPanelMenuSettingAlone() {
-	ViewSettings saved;
-	saved.stubForMissingArt = true;
-	CopySettings(ViewSettings{}, saved, SettingsPage::Main);
-	CHECK(saved.stubForMissingArt);
-	CHECK(SameSettings(saved, ViewSettings{}, SettingsPage::Main));
-}
-
 void RunViewSettingsFieldsTests() {
-	APageLeavesAPanelMenuSettingAlone();
 	EverySettingIsInTheList();
 	KeysAndStoreNumbersAreUniqueAndAvoidTheRetiredOnes();
 	EverySettingSurvivesASettingsFile();

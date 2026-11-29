@@ -1,12 +1,14 @@
 # Builds the Release DLL and packs it as dist\foo_groupplaylist-<version>.fb2k-component.
 # A .fb2k-component file is a zip archive. foobar2000 64-bit loads the DLL from the x64 folder inside it,
 # the same layout the official components use (32-bit DLL at the root, x64/ and arm64ec/ for the others).
-# This component has only the x64 build. The license files sit at the root of the archive.
+# -Win32 adds the 32-bit build at the root; it ships only with stable versions. The license files sit at the root.
+param([switch] $Win32)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 & (Join-Path $PSScriptRoot 'build-and-deploy.ps1') -Configuration Release -NoDeploy
+if ($Win32) { & (Join-Path $PSScriptRoot 'build-and-deploy.ps1') -Configuration Release -Platform Win32 -NoDeploy }
 
 $componentSource = Get-Content -Raw (Join-Path $repo 'components\foo_groupplaylist\src\component.cpp')
 if ($componentSource -notmatch 'DECLARE_COMPONENT_VERSION\("[^"]*",\s*"([^"]+)"') { throw 'No version found in component.cpp.' }
@@ -18,6 +20,7 @@ $contents = [ordered]@{
 	'LICENSE.txt' = Join-Path $repo 'LICENSE'
 	'THIRD-PARTY-NOTICES.txt' = Join-Path $repo 'THIRD-PARTY-NOTICES.txt'
 }
+if ($Win32) { $contents.Insert(0, 'foo_groupplaylist.dll', (Join-Path $repo 'build\Win32\Release\foo_groupplaylist.dll')) }
 
 $dist = Join-Path $repo 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null

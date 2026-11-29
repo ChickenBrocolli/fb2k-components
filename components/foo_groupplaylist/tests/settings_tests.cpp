@@ -1,7 +1,7 @@
 #include "check.h"
 
-#include "scroll_presets.h"
-#include "settings_file.h"
+#include "settings/scroll_presets.h"
+#include "common/settings_file.h"
 
 namespace {
 
