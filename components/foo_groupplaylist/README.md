@@ -24,6 +24,10 @@ GroupPlaylist is a 64-bit alternative to SimPlaylist. It is a new program writte
 
 ## Screenshots
 
+| Preset editor (**Edit...** on the Groups page, or right-click the text beside a cover) |
+|---|
+| ![Preset editor: a live preview of the playlist on the left, the header line open with its fields and right end on the right, and the fields to drag below](screenshots/preset-editor.png) |
+
 | Dark mode | Artist / Cover / Album preset |
 |---|---|
 | ![Dark mode](screenshots/overview-dark.png) | ![Artist / Cover / Album preset: artist headers, album and disc labels](screenshots/artist-preset.png) |

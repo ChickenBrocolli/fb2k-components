@@ -24,6 +24,10 @@ GroupPlaylist는 SimPlaylist의 64비트 대안입니다. 처음부터 새로 �
 
 ## 스크린샷
 
+| 프리셋 편집 창(그룹 페이지의 **편집...** 단추, 또는 표지 옆 글자를 오른쪽 클릭) |
+|---|
+| ![프리셋 편집 창: 왼쪽은 재생목록의 실시간 미리보기, 오른쪽은 필드와 오른쪽 끝이 보이게 연 머리글 줄, 그 아래는 끌어다 넣는 필드](screenshots/preset-editor.png) |
+
 | 다크 모드 | Artist / Cover / Album 프리셋 |
 |---|---|
 | ![다크 모드](screenshots/overview-dark.png) | ![Artist / Cover / Album 프리셋: 아티스트 머리글, 앨범과 디스크 라벨](screenshots/artist-preset.png) |
