@@ -8,7 +8,7 @@
 // translation leaves a gap between a label (or a check box) and the control after it on the same row.
 // Each label is narrowed to its text, and the controls that follow it closely on its row move left by the same
 // amount, keeping their spacing. A control further away stays where it is, so a row with two groups keeps its
-// right group in line with the rows below. A text longer than the English one leaves the row as it was.
+// right group in line with the rows below. A text longer than its label keeps the row and takes room to its left.
 // Standard library only, so the unit tests build without the foobar2000 SDK.
 
 struct FitBox {
@@ -96,6 +96,25 @@ inline FitResult FitLabels(const std::vector<FitBox>& boxes, std::vector<FitLabe
 		if (followers[l].empty() || columnShrink[l] <= 0) continue;
 		result.width[labels[l].box] = boxes[labels[l].box].Width() - columnShrink[l];
 		for (const size_t follower : followers[l]) result.leftShift[follower] += columnShrink[l];
+	}
+
+	// A text wider than its label is cut at the last word that fits (the English text itself, in the dialog font of
+	// Wine). Such a label grows to the left, into the room after the box before it on its row, as far as leaves maxGap
+	// between the two. Its right edge and what follows it stay.
+	for (const FitLabel& label : labels) {
+		const FitBox& box = boxes[label.box];
+		const int missing = label.neededWidth - box.Width();
+		if (missing <= 0) continue;
+		int room = -1;
+		for (size_t i = 0; i < boxes.size(); ++i) {
+			if (i == label.box || boxes[i].right > box.left || !label_fit_detail::SameRow(boxes[i], box)) continue;
+			const int gap = box.left - boxes[i].right;
+			if (room < 0 || gap < room) room = gap;
+		}
+		const int grow = (std::min)(missing, room - maxGap);
+		if (grow <= 0) continue;
+		result.leftShift[label.box] += grow;
+		result.width[label.box] += grow;
 	}
 	return result;
 }

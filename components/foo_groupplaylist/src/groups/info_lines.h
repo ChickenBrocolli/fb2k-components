@@ -10,13 +10,12 @@
 #include "groups/preset_lists.h"
 #include "common/tab_lines.h"
 
-// The lines of album information beside a cover, picked with check boxes (the info popup) instead of typed as a pattern.
+// The items of album information a cover text line can name, and the reading of a cover pattern's lines.
 // Standard library only, so the unit tests build without the foobar2000 SDK.
 //
-// Without a choice a preset shows its cover pattern as it is, one line per '|' (showCoverText). Once lines are picked
-// for a preset, those lines show instead, and the cover pattern only decides which tracks share a cover.
-// A picked line is an entry: "@" and the key of an item of the list below, or a line of the preset's cover pattern
-// that is not one of those items, kept as it is written there.
+// An entry stands for a line: "@" and the key of an item of the list below, or a line of the cover pattern as written.
+// An item's entry is kept as the name of its line (ReadCoverLineName in cover_lines.h). The info popup of 0.12 and
+// before saved the lines picked in it as entries (FoldPickedLines in preset_migration.h).
 
 struct InfoItem {
 	const char* key;
@@ -59,11 +58,11 @@ inline const InfoItem* InfoItemOfEntry(const std::string& entry) {
 }
 
 // The cover pattern cut at every '|', as the panel cuts the text it gives. A '|' inside brackets cuts there too,
-// so a part can be a piece of a pattern, such as "][%date%".
-inline std::vector<std::string> PatternLines(const std::string& pattern) {
+// so a part can be a piece of a pattern, such as "][%date%". lineBreak: what stands between the lines (CoverLines).
+inline std::vector<std::string> PatternLines(const std::string& pattern, char lineBreak = '|') {
 	std::vector<std::string> lines(1);
 	for (const char c : pattern) {
-		if (c == '|') lines.emplace_back();
+		if (c == lineBreak) lines.emplace_back();
 		else lines.back() += c;
 	}
 	return lines;
@@ -113,7 +112,7 @@ inline std::optional<std::string> WholePatternOf(const std::string& line) {
 	return pattern;
 }
 
-// The item a line of a cover pattern shows: a line with one field, the field of an item. Anything else is kept as it is.
+// The entry of a cover pattern's line: the item's for a line whose only field is that of an item, else the line itself.
 inline std::string EntryOfPatternLine(const std::string& line) {
 	const std::vector<std::string> names = FieldNames(line);
 	if (names.size() == 1) {
@@ -122,68 +121,4 @@ inline std::string EntryOfPatternLine(const std::string& line) {
 		}
 	}
 	return line;
-}
-
-// The lines a preset shows before any are picked: its cover pattern's lines when it shows the cover text, else none.
-inline std::vector<std::string> PatternEntries(const std::string& coverPattern, bool showCoverText) {
-	std::vector<std::string> entries;
-	if (!showCoverText) return entries;
-	for (const std::string& line : PatternLines(coverPattern)) entries.push_back(EntryOfPatternLine(line));
-	return entries;
-}
-
-// One row of the info popup.
-struct InfoChoice {
-	std::string entry;
-	bool shown;
-};
-
-// The rows of the info popup: the lines shown, in their order, then every other item, then the lines of the cover
-// pattern that are not items and not shown. picked is the choice saved for the preset, if any.
-inline std::vector<InfoChoice> InfoChoices(const std::string& coverPattern, bool showCoverText, const std::optional<std::vector<std::string>>& picked) {
-	const std::vector<std::string> shown = picked ? *picked : PatternEntries(coverPattern, showCoverText);
-	std::vector<InfoChoice> choices;
-	const auto listed = [&](const std::string& entry) {
-		for (const InfoChoice& choice : choices) {
-			if (choice.entry == entry) return true;
-		}
-		return false;
-	};
-	for (const std::string& entry : shown) {
-		if (!listed(entry)) choices.push_back({ entry, true });
-	}
-	for (const InfoItem& item : InfoItems()) {
-		if (!listed(InfoItemEntry(item))) choices.push_back({ InfoItemEntry(item), false });
-	}
-	for (const std::string& line : PatternLines(coverPattern)) {
-		const std::string entry = EntryOfPatternLine(line);
-		if (!line.empty() && !listed(entry)) choices.push_back({ entry, false });
-	}
-	return choices;
-}
-
-// The entries of the rows ticked, in their order.
-inline std::vector<std::string> ShownEntries(const std::vector<InfoChoice>& choices) {
-	std::vector<std::string> entries;
-	for (const InfoChoice& choice : choices) {
-		if (choice.shown) entries.push_back(choice.entry);
-	}
-	return entries;
-}
-
-// Whether the row at index may be unticked: one line always stays. To show no info, the info column is hidden instead.
-inline bool MayUntick(const std::vector<InfoChoice>& choices, size_t index) {
-	if (index >= choices.size() || !choices[index].shown) return true;
-	size_t shown = 0;
-	for (const InfoChoice& choice : choices) shown += choice.shown ? 1 : 0;
-	return shown > 1;
-}
-
-// Moves the row at from to the place to, the rows between closing up, as a row dragged in a list.
-template <typename T>
-void MoveRow(std::vector<T>& rows, size_t from, size_t to) {
-	if (from >= rows.size() || to >= rows.size() || from == to) return;
-	T moved = std::move(rows[from]);
-	rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(from));
-	rows.insert(rows.begin() + static_cast<std::ptrdiff_t>(to), std::move(moved));
 }

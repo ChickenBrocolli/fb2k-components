@@ -4,6 +4,7 @@
 #include <helpers/DarkMode.h>
 
 #include "resource.h"
+#include "view/playlist_lock.h"
 #include "view/selection_order.h"
 #include "view/track_menu.h"
 #include "language/ui_language.h"
@@ -12,7 +13,7 @@ namespace {
 
 enum : UINT {
 	kPlayCommand = 1, kRemoveCommand, kCropCommand, kSortByCommand, kRandomizeCommand, kReverseCommand,
-	kCutCommand, kCopyCommand, kPasteCommand, kLabelSummaryCommand,
+	kCutCommand, kCopyCommand, kPasteCommand,
 	kFirstFixedSortCommand = 100,
 	kFirstSharedCommand = 1000,
 };
@@ -114,14 +115,12 @@ bool ClipboardHoldsTracks() {
 
 } // namespace
 
-TrackMenuCommand RunTrackMenu(HWND owner, CPoint screenPoint, bool canPlay, std::optional<bool> labelSummaryShown) {
+TrackMenuCommand RunTrackMenu(HWND owner, CPoint screenPoint, bool canPlay) {
 	const auto playlists = playlist_manager::get();
 	const size_t selected = playlists->activeplaylist_get_selection_count(SIZE_MAX);
-	// An autoplaylist or another locked playlist refuses some changes. Their items are greyed, as in the Edit menu.
-	const t_uint32 locked = playlists->activeplaylist_lock_get_filter_mask();
-	const bool canRemove = selected > 0 && (locked & playlist_lock::filter_remove) == 0;
-	const bool canSort = selected > 1 && (locked & playlist_lock::filter_reorder) == 0;
-	const bool canPaste = (locked & playlist_lock::filter_add) == 0 && ClipboardHoldsTracks();
+	const bool canRemove = selected > 0 && ActivePlaylistAllows(playlist_lock::filter_remove);
+	const bool canSort = selected > 1 && ActivePlaylistAllows(playlist_lock::filter_reorder);
+	const bool canPaste = ActivePlaylistAllows(playlist_lock::filter_add) && ClipboardHoldsTracks();
 	const auto item = [](bool enabled) -> UINT { return MF_STRING | (enabled ? 0 : MF_GRAYED); };
 	const auto label = [](const char* english, const wchar_t* key = nullptr) {
 		std::wstring text = TrW(english);
@@ -152,10 +151,6 @@ TrackMenuCommand RunTrackMenu(HWND owner, CPoint screenPoint, bool canPlay, std:
 	menu.AppendMenu(item(canRemove), kCutCommand, label("Cut", L"Ctrl+X").c_str());
 	menu.AppendMenu(item(selected > 0), kCopyCommand, label("Copy", L"Ctrl+C").c_str());
 	menu.AppendMenu(item(canPaste), kPasteCommand, label("Paste", L"Ctrl+V").c_str());
-	if (labelSummaryShown) {
-		menu.AppendMenu(MF_SEPARATOR);
-		menu.AppendMenu(MF_STRING | (*labelSummaryShown ? MF_CHECKED : 0), kLabelSummaryCommand, label("Show track count and length on this line").c_str());
-	}
 
 	const contextmenu_manager::ptr shared = contextmenu_manager::g_create();
 	shared->init_context_playlist(0);
@@ -187,7 +182,6 @@ TrackMenuCommand RunTrackMenu(HWND owner, CPoint screenPoint, bool canPlay, std:
 	case kCutCommand: return TrackMenuCommand::Cut;
 	case kCopyCommand: return TrackMenuCommand::Copy;
 	case kPasteCommand: return TrackMenuCommand::Paste;
-	case kLabelSummaryCommand: return TrackMenuCommand::ToggleLabelSummary;
 	}
 	return TrackMenuCommand::None;
 }

@@ -110,9 +110,10 @@ function Get-CoverJpegBytes([string] $label, [int] $hue) {
 
 $rate = 8000
 $tones = @{}
-function Get-Tone([double] $seconds) {
-	if (-not $script:tones.ContainsKey("$seconds")) { $script:tones["$seconds"] = New-ToneBytes $script:rate $seconds 330 }
-	return ,$script:tones["$seconds"]
+function Get-Tone([double] $seconds, [int] $sampleRate) {
+	$key = "$seconds@$sampleRate"
+	if (-not $script:tones.ContainsKey($key)) { $script:tones[$key] = New-ToneBytes $sampleRate $seconds 330 }
+	return ,$script:tones[$key]
 }
 
 function Get-SafeName([string] $name) {
@@ -121,7 +122,7 @@ function Get-SafeName([string] $name) {
 }
 
 # An album: Folder (relative), Album, AlbumArtist, Year, Genre, Cover (@{W;H;Png} or $null), CoverIn ('folder' or
-# 'embedded'), Label, Hue, Seconds, Tracks (each a hashtable of tags, plus Folder, File, Seconds, Channels).
+# 'embedded'), Label, Hue, Seconds, Tracks (each a hashtable of tags, plus Folder, File, Seconds, Channels, Rate).
 function Write-Album([hashtable] $album) {
 	$folder = Join-Path $OutDir $album.Folder
 	New-Item -ItemType Directory -Force $folder | Out-Null
@@ -136,12 +137,13 @@ function Write-Album([hashtable] $album) {
 		if ($album.Cover -and $album.CoverIn -ne 'embedded' -and $album.CoverIn -ne 'top') { $coverFolders[$trackFolder] = $true }
 		$tags = @{}
 		foreach ($key in 'Album', 'AlbumArtist', 'Year', 'Genre') { if ($album.ContainsKey($key)) { $tags[$key] = $album[$key] } }
-		foreach ($key in $track.Keys) { if ($key -notin 'Folder', 'File', 'Seconds', 'Channels') { $tags[$key] = $track[$key] } }
+		foreach ($key in $track.Keys) { if ($key -notin 'Folder', 'File', 'Seconds', 'Channels', 'Rate') { $tags[$key] = $track[$key] } }
 		if (-not $tags.ContainsKey('Track') -and -not $album.NoTrackNumbers) { $tags.Track = "$number" }
 		$seconds = if ($track.Seconds) { $track.Seconds } elseif ($album.Seconds) { $album.Seconds } else { 4 }
 		$channels = if ($track.Channels) { $track.Channels } else { 1 }
+		$trackRate = if ($track.Rate) { $track.Rate } else { $script:rate }
 		$file = if ($track.File) { $track.File } else { '{0:D2} - {1}.wav' -f $number, (Get-SafeName $track.Title) }
-		Write-Track (Join-Path $trackFolder $file) $tags (Get-Tone $seconds) $script:rate $channels $embedded
+		Write-Track (Join-Path $trackFolder $file) $tags (Get-Tone $seconds $trackRate) $trackRate $channels $embedded
 	}
 	if ($album.Cover -and $album.CoverIn -eq 'top') { $coverFolders[$folder] = $true }
 	foreach ($coverFolder in $coverFolders.Keys) {
@@ -270,7 +272,14 @@ $albums = @(
 	@{ Folder = '10 Artist discography\Copper Hollow\2012 - Third Rail (Live)'; Album = 'Third Rail (Live)'; AlbumArtist = 'Copper Hollow'; Year = '2012'; Genre = 'Indie'; Cover = $square; Label = 'TR'; Hue = 125; Tracks = New-Tracks 'Copper Hollow' 'Intro (Live)', 'Gust (Live)', 'Dawn (Live)' },
 	@{ Folder = '10 Artist discography\Copper Hollow\2014 - Rarities'; Album = 'Rarities'; AlbumArtist = 'Copper Hollow'; Year = '2014'; Genre = 'Indie'; Tracks = @(
 		@{ Artist = 'Copper Hollow'; Title = 'B-Side'; Comment = 'Recorded in one take.' },
-		@{ Artist = 'Copper Hollow feat. Iron Lark'; Title = 'Collab'; Composer = 'C. Hollow / I. Lark' }) }
+		@{ Artist = 'Copper Hollow feat. Iron Lark'; Title = 'Collab'; Composer = 'C. Hollow / I. Lark' }) },
+	# One album whose last tracks have another sample rate: with the sample rate shown beside the cover, its cover splits.
+	@{ Folder = '11 Mixed quality\Signal Mix - Two Rates (2001)'; Album = 'Two Rates'; AlbumArtist = 'Signal Mix'; Year = '2001'; Genre = 'Electronic'; Cover = $square; Label = 'TR'; Hue = 210; Tracks = @(
+		@{ Artist = 'Signal Mix'; Title = 'Low One' },
+		@{ Artist = 'Signal Mix'; Title = 'Low Two' },
+		@{ Artist = 'Signal Mix'; Title = 'Low Three' },
+		@{ Artist = 'Signal Mix'; Title = 'High One'; Rate = 16000 },
+		@{ Artist = 'Signal Mix'; Title = 'High Two'; Rate = 16000 }) }
 )
 
 # Only a folder this script made (its README.txt says so) or an empty one is cleared, so a wrong -OutDir deletes nothing else.
@@ -299,6 +308,7 @@ GroupPlaylist test library (tools\make-variety-library.ps1). Every track is a sh
 08 Order and dates            Track numbers out of file order, original and release dates, one album split in two folders.
 09 Sizes and lengths          One track, forty tracks, a 0.3 s track, a one-minute track, a stereo track.
 10 Artist discography         One artist, four albums in year folders, one without a cover, a comment and a composer.
+11 Mixed quality              One album: three tracks at 8000 Hz, two at 16000 Hz.
 '@ | Set-Content -Encoding utf8 (Join-Path $OutDir 'README.txt')
 
 $count = (Get-ChildItem $OutDir -Recurse -Filter *.wav).Count

@@ -34,17 +34,15 @@ struct ViewSettings {
 	COLORREF likeColor = kHeartRedColor;
 	int rowPadding = kDefaultRowPadding;
 	int coverSize = kDefaultCoverSize;
-	// Off by default: a group without album art keeps the cover's height, as in the original SimPlaylist. On, it is
-	// only as tall as its rows (and its info lines), unless foobar2000's stub image is drawn there.
+	// Off by default: a group without album art keeps the cover's height. On, it is only as tall as its rows (and its
+	// info lines), unless foobar2000's stub image is drawn there.
 	bool collapseMissingArt = false;
-	// Behaviour.
 	// On by default: a playlist keeps the preset picked for it, and one never given a preset shows the panel's.
 	// So it changes nothing until a preset is picked.
 	bool presetPerPlaylist = true;
 	bool dimBrackets = true;
-	// On by default: group headers and label rows show their track count and length at the right end.
-	// The place picks one of them, as a grouping by album artist then album may want the count on one only.
-	// Turned off and on again, the count comes back where it was.
+	// On no page: whether headers and label rows show their track count and length in presets saved without right ends of
+	// their own (OldRightEndsOf). Kept so that those presets look as they did.
 	bool showTrackSummary = true;
 	TrackSummaryPlace trackSummaryPlace = TrackSummaryPlace::HeadersAndLabels;
 	bool sortOnHeaderClick = true;
@@ -58,8 +56,8 @@ struct ViewSettings {
 	// The titles carry the panel menu, so they come back from the Preferences page.
 	bool showColumnHeaders = true;
 	bool scrollPerPlaylist = true;
-	// Off by default: every playlist shows the panel's columns, as before. On, a column change made while a playlist
-	// is shown stays with that playlist, and playlists never changed keep the panel's columns.
+	// Off by default: every playlist shows the panel's columns. On, a column change made while a playlist is shown stays
+	// with that playlist, and playlists never changed keep the panel's columns.
 	bool columnsPerPlaylist = false;
 	// Off by default: the default layout has a Playing column, which already marks the playing track.
 	bool boldPlaying = false;

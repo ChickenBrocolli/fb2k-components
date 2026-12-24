@@ -92,7 +92,7 @@ void EverySettingSurvivesASettingsFile() {
 void ASettingTheFileDoesNotHaveStaysAsItWas() {
 	const ViewSettings changed = EverySettingChanged();
 	ViewSettings read = changed;
-	// stubForMissingArt was a setting of 0.11.x, and files exported then hold it.
+	// Older files can hold a setting that no longer exists, such as stubForMissingArt.
 	ReadViewSettings(*ParseSettingsText("format = GroupPlaylist settings\nrowPadding = 999\nlikeStyle = 7\nstubForMissingArt = 1\n"), read);
 	CHECK(read.rowPadding == kMaxRowPadding);
 	CHECK(read.likeStyle == LikeStyle::Emoji);
@@ -101,7 +101,7 @@ void ASettingTheFileDoesNotHaveStaysAsItWas() {
 	CHECK(SameEverywhere(read, changed));
 }
 
-// A file from before 0.9.2 has the colour but not whether it is the user's own.
+// Older files have the colour but not whether it is the user's own.
 void AnOldFileDecidesTheOwnColourFromTheColour() {
 	ViewSettings read;
 	ReadViewSettings(*ParseSettingsText("format = GroupPlaylist settings\nheaderColor = #112233\nlabelColor = #E67E22\n"), read);
@@ -118,7 +118,7 @@ void CopyingAPageCopiesOnlyThatPage() {
 	CHECK(SameSettings(to, ViewSettings{}, SettingsPage::Scrolling));
 }
 
-// The header menu turned pinning on while the page held an unapplied smooth scrolling edit: the page takes the
+// The header menu can turn pinning on while the page holds an unapplied smooth scrolling edit: the page takes the
 // pinning and keeps its edit.
 void APageTakesOnlyWhatWasSavedElsewhere() {
 	const ViewSettings lastSaved;

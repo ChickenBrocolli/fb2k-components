@@ -5,16 +5,17 @@ Includes name the folder: `#include "columns/column_def.h"`.
 
 | Layer | Folder | What it holds |
 |---|---|---|
-| 6 | `preferences/` | The Preferences pages, the pattern helpers they share, settings export and import |
-| 5 | `view/` | The panel: the list control (`playlist_view*`), its UI element, covers, the track menu, the info lines popup |
+| 7 | `preferences/` | The Preferences pages, settings export and import |
+| 6 | `preset_editor/` | The group preset editor the Groups page opens, its line model and preview, and the pattern helpers (field menu, preview text) the Columns page shares |
+| 5 | `view/` | The panel: the list control (`playlist_view*`), its UI element, covers, the track menu |
 | 4 | `ratings/` | Where ratings and likes are kept, and how a rating cell is drawn and hit |
-| 4 | `language/` | The Korean interface texts and `Tr()` |
-| 4 | `controls/` | Small dialog controls shared by the pages and the popup |
+| 4 | `language/` | The Korean interface texts and `Tr()`, the field names in the current language |
+| 4 | `controls/` | Small dialog controls, and the base of the windows the component paints itself (`CanvasPane`, `ui_kit`) |
 | 3 | `columns/` | Column definitions, widths, drag and sort rules |
 | 3 | `groups/` | Group presets, the group model, info lines |
 | 3 | `settings/` | `ViewSettings` and its rules, scroll presets, the declarations of the Preferences pages |
-| 2 | `text/` | Text drawing with DirectWrite, emoji, text parts |
-| 2 | `scrolling/` | Smooth wheel scrolling |
+| 2 | `text/` | Text drawing with DirectWrite, emoji, text parts, the field list |
+| 2 | `scrolling/` | Smooth wheel scrolling, and scrolling while something is dragged near an edge |
 | 1 | `common/` | Tiny helpers with no dependencies |
 
 Right in `src`: `component.cpp` (registers the component), `stdafx.h`, `resource.h`, the `.rc` and the project.

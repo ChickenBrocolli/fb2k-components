@@ -5,9 +5,9 @@
 #include <helpers/CListControlFb2kColors.h>
 #include <libPPUI/win32_op.h>
 
+#include "view/panels.h"
 #include "view/playlist_view.h"
 #include "settings/preferences_pages.h"
-#include "view/info_lines_popup.h"
 #include "view/track_menu.h"
 #include "language/ui_language.h"
 
@@ -48,12 +48,14 @@ public:
 			if (version < kAutoSizeVersion) SetAutoSizeColumns(false);
 			pfc::string8 presetName;
 			parser >> presetName;
-			SelectPresetByName(presetName);
+			SetDefaultPreset(presetName);
 			if (version < kColumnsVersion) return;
 
+			// The cover width is read past: the cover column is as wide as the album art (CoverColumnWidthAt96Dpi).
 			ColumnLayout layout;
+			float coverWidth = 0;
 			t_uint32 columnCount = 0;
-			parser >> layout.coverWidth.value >> layout.infoWidth.value >> columnCount;
+			parser >> coverWidth >> layout.infoWidth.value >> columnCount;
 			for (t_uint32 index = 0; index < columnCount; ++index) {
 				pfc::string8 name;
 				float width = 0;
@@ -65,7 +67,7 @@ public:
 
 			t_uint8 ungrouped = 0;
 			parser >> ungrouped;
-			if (ungrouped != 0) SetUngrouped();
+			if (ungrouped != 0) SetDefaultUngrouped();
 			if (version < kAutoSizeVersion) return;
 
 			t_uint8 autoSize = 0;
@@ -100,13 +102,14 @@ public:
 		builder << kConfigVersion;
 		// write_string is spelled out because "builder << const char*" picks the bool overload
 		// and stores one byte in place of the text.
-		builder.write_string(Presets()[ActivePreset()].name.c_str());
-		builder << layout.coverWidth.value << layout.infoWidth.value << static_cast<t_uint32>(layout.columns.size());
+		builder.write_string(Presets()[DefaultGrouping().preset].name.c_str());
+		// Older versions read a cover width here and size the cover column by it, so it is the saved album art's.
+		builder << static_cast<float>(CoverColumnWidth(LoadViewSettings().coverSize)) << layout.infoWidth.value << static_cast<t_uint32>(layout.columns.size());
 		for (const ColumnLayout::Column& column : layout.columns) {
 			builder.write_string(column.name.c_str());
 			builder << column.width.value;
 		}
-		builder << static_cast<t_uint8>(IsUngrouped() ? 1 : 0);
+		builder << static_cast<t_uint8>(DefaultGrouping().ungrouped ? 1 : 0);
 		builder << static_cast<t_uint8>(IsAutoSizeColumns() ? 1 : 0);
 		builder << static_cast<t_uint32>(layout.places.cover) << static_cast<t_uint32>(layout.places.info);
 		return builder.finish(g_get_guid());
@@ -123,7 +126,7 @@ public:
 	static GUID g_get_guid() { return guid_group_view_element; }
 	static GUID g_get_subclass() { return ui_element_subclass_playlist_renderers; }
 	static void g_get_name(pfc::string_base& out) { out = "GroupPlaylist"; }
-	static const char* g_get_description() { return Tr("Playlist view with grouping and album art."); }
+	static const char* g_get_description() { return Tr("Playlist view with grouping and covers."); }
 	static ui_element_config::ptr g_get_default_configuration() {
 		return ui_element_config::g_create_empty(g_get_guid());
 	}
@@ -140,13 +143,20 @@ private:
 		} else if (clicked == m_hWnd && GetContextMenuPoint2(screenPoint)) {
 			CPoint clientPoint = screenPoint;
 			ScreenToClient(&clientPoint);
-			// The whole cover column, so a block without a cover still offers Reload album art.
-			if (const std::optional<size_t> block = CoverColumnBlockAt(clientPoint)) RunCoverMenu(screenPoint, *block);
-			else if (const std::optional<size_t> infoBlock = InfoBlockAt(clientPoint)) ShowInfoLinesPopup(*this, *infoBlock, screenPoint);
-			else RunTrackMenuAt(screenPoint, LabelSummaryLevelAt(clientPoint));
+			// The whole cover column, so a block without a cover still offers Reload cover.
+			const PanelPart part = PartAt(clientPoint);
+			if (IsCoverColumn(part)) RunCoverMenu(screenPoint, BlockOf(part));
+			else if (part.kind == PanelPartKind::InfoColumn) EditShownPresetCover();
+			else RunTrackMenuAt(screenPoint);
 		} else {
 			SetMsgHandled(FALSE);
 		}
+	}
+
+	// Opens the editor of the preset the panel shows, at its Cover part. A preset not saved yet (the Groups page's choice)
+	// has none to open.
+	void EditShownPresetCover() {
+		if (const std::optional<size_t> shown = ShownPresetIndex()) ShowGroupsPage(Presets()[*shown].name, true);
 	}
 
 	// A right click on a group header focuses the group, not a track, so Play starts the group as a double click does.
@@ -161,28 +171,23 @@ private:
 		return first != SIZE_MAX ? first : focus;
 	}
 
-	// On a label line, labelLevel is its level, and the menu can show or hide that line's tracks and length.
-	void RunTrackMenuAt(CPoint screenPoint, std::optional<size_t> labelLevel = std::nullopt) {
+	void RunTrackMenuAt(CPoint screenPoint) {
 		const t_size play = ItemToPlay();
-		const std::optional<bool> summaryShown = labelLevel ? std::optional<bool>(IsLabelSummaryShown(*labelLevel)) : std::nullopt;
-		switch (RunTrackMenu(m_hWnd, screenPoint, play < GetItemCount(), summaryShown)) {
+		switch (RunTrackMenu(m_hWnd, screenPoint, play < GetItemCount())) {
 		case TrackMenuCommand::Play: if (play < GetItemCount()) ExecuteDefaultAction(play); break;
 		case TrackMenuCommand::Cut: CopySelection(); RequestRemoveSelection(); break;
 		case TrackMenuCommand::Copy: CopySelection(); break;
 		case TrackMenuCommand::Paste: PasteClipboard(); break;
-		case TrackMenuCommand::ToggleLabelSummary: if (labelLevel) ToggleLabelSummary(*labelLevel); break;
 		case TrackMenuCommand::None: break;
 		}
 	}
 
-	// The menu of a cover. A right click elsewhere in the list shows the track menu.
 	void RunCoverMenu(CPoint screenPoint, size_t block) {
 		enum : UINT { kReloadCommand = 1, kReloadAllCommand, kOpenFolderCommand };
 		CMenu menu;
 		menu.CreatePopupMenu();
-		menu.AppendMenu(MF_STRING, kReloadCommand, TrW("Reload album art").c_str());
-		// The key is shown beside the item, so the menu teaches it.
-		menu.AppendMenu(MF_STRING, kReloadAllCommand, TrW("Reload all album art\tF5").c_str());
+		menu.AppendMenu(MF_STRING, kReloadCommand, TrW("Reload cover").c_str());
+		menu.AppendMenu(MF_STRING, kReloadAllCommand, TrW("Reload all covers\tF5").c_str());
 		menu.AppendMenu(MF_STRING, kOpenFolderCommand, TrW("Open containing folder").c_str());
 		const UINT command = static_cast<UINT>(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, screenPoint.x, screenPoint.y, m_hWnd));
 		if (command == kReloadCommand) {
@@ -196,8 +201,9 @@ private:
 
 	void RunHeaderMenu(CPoint screenPoint) {
 		enum : UINT { kFirstPresetCommand = 1, kFirstColumnCommand = 1000, kCustomColumnsCommand = 5000, kEditPresetsCommand = 5001,
-			kSmoothScrollOffCommand = 5002, kPinHeadersCommand = 5003, kSortByPresetCommand = 5005, kNoGroupingCommand = 5006, kAutoSizeCommand = 5007,
-			kEditScrollingCommand = 5008, kCustomScrollCommand = 5009, kDragColumnsCommand = 5010, kShowHeadersCommand = 5011,
+			kSmoothScrollCommand = 5002, kPinHeadersCommand = 5003, kSortByPresetCommand = 5005, kNoGroupingCommand = 5006, kAutoSizeCommand = 5007,
+			kEditScrollingCommand = 5008, kCustomScrollCommand = 5009, kDragColumnsCommand = 5010,
+			kLockWidthCommand = 5012, kDefaultGroupingCommand = 5013, kUseDefaultColumnsCommand = 5014, kColumnsAsDefaultCommand = 5015,
 			kFirstScrollPresetCommand = 6000 };
 		const auto wide = [](const std::string& text) { return pfc::stringcvt::string_os_from_utf8(text.c_str()); };
 
@@ -215,64 +221,86 @@ private:
 			columns.AppendMenu(flags, kFirstColumnCommand + static_cast<UINT>(index), wide(ColumnTitle(defs[index])));
 		}
 		if (anyListed) columns.AppendMenu(MF_SEPARATOR);
-		columns.AppendMenu(MF_STRING, kCustomColumnsCommand, TrW("Edit...").c_str());
-		// Switches that take one click sit below the lists they belong to, as Auto-size does in the Default UI
-		// playlist's Columns menu. Auto-size belongs to this panel, like its columns; the others to every panel.
+		columns.AppendMenu(MF_STRING, kCustomColumnsCommand, TrW("Customize...").c_str());
+		// Auto-size belongs to this panel, like its columns; dragging to every panel. "Show column headers" is on the
+		// Preferences page alone: this menu opens from the titles, so it could not bring them back.
 		const ViewSettings settings = LoadViewSettings();
 		columns.AppendMenu(MF_SEPARATOR);
 		columns.AppendMenu(MF_STRING | (IsAutoSizeColumns() ? MF_CHECKED : 0), kAutoSizeCommand, TrW("Auto-size columns").c_str());
 		columns.AppendMenu(MF_STRING | (settings.dragColumns ? MF_CHECKED : 0), kDragColumnsCommand, TrW("Drag to reorder columns").c_str());
-		// Unticked here, the titles and this menu go away; the Preferences page brings them back.
-		columns.AppendMenu(MF_STRING | (settings.showColumnHeaders ? MF_CHECKED : 0), kShowHeadersCommand, TrW("Show column headers").c_str());
+		// With columns per playlist, the panel's columns are the default that playlists without their own show.
+		if (settings.columnsPerPlaylist) {
+			columns.AppendMenu(MF_SEPARATOR);
+			columns.AppendMenu(MF_STRING | (HasOwnColumns() ? 0 : MF_GRAYED), kUseDefaultColumnsCommand, TrW("Use default columns").c_str());
+			columns.AppendMenu(MF_STRING | (ShowsDefaultColumns() ? MF_GRAYED : 0), kColumnsAsDefaultCommand, TrW("Set current as default").c_str());
+		}
 
 		CMenu groups;
 		groups.CreatePopupMenu();
-		// "None" shows the playlist as a plain list, as the original's first Groups item does.
-		groups.AppendMenu(MF_STRING | (IsUngrouped() ? MF_CHECKED : 0), kNoGroupingCommand, TrW("None").c_str());
+		// With a preset per playlist, "Default (name)" comes first: the playlists with no preset of their own show it.
+		// One item is ticked: the default, or what the playlist picked for itself.
+		const bool followsDefault = settings.presetPerPlaylist && FollowsDefault();
+		if (settings.presetPerPlaylist) {
+			const std::string defaultName = DefaultGrouping().ungrouped ? Tr("None") : Presets()[DefaultGrouping().preset].name;
+			groups.AppendMenu(MF_STRING | (followsDefault ? MF_CHECKED : 0), kDefaultGroupingCommand,
+				wide(std::string(Tr("Default")) + " (" + defaultName + ")"));
+		}
+		// "None" shows the playlist as a plain list.
+		const std::optional<size_t> shown = followsDefault ? std::nullopt : ShownPresetIndex();
+		groups.AppendMenu(MF_STRING | (followsDefault || ShowsGroups() ? 0 : MF_CHECKED), kNoGroupingCommand, TrW("None").c_str());
 		groups.AppendMenu(MF_SEPARATOR);
 		for (size_t index = 0; index < Presets().size(); ++index) {
-			// A preset unticked on the Groups page stays listed while this panel uses it.
-			const bool active = !IsUngrouped() && index == ActivePreset();
-			if (!Presets()[index].showInMenu && !active) continue;
-			const UINT flags = MF_STRING | (active ? MF_CHECKED : 0);
+			const UINT flags = MF_STRING | (shown == index ? MF_CHECKED : 0);
 			groups.AppendMenu(flags, kFirstPresetCommand + static_cast<UINT>(index), wide(Presets()[index].name));
 		}
 		groups.AppendMenu(MF_SEPARATOR);
-		groups.AppendMenu(MF_STRING | (IsUngrouped() ? MF_GRAYED : 0), kSortByPresetCommand, TrW("Sort playlist by this preset").c_str());
-		groups.AppendMenu(MF_STRING, kEditPresetsCommand, TrW("Edit...").c_str());
+		groups.AppendMenu(MF_STRING | (ShowsGroups() ? 0 : MF_GRAYED), kSortByPresetCommand, TrW("Sort playlist by this preset").c_str());
+		groups.AppendMenu(MF_STRING, kEditPresetsCommand, TrW("Customize...").c_str());
 
-		// The feel of smooth scrolling is best judged by trying it, so its presets switch here, next to Off.
-		// Numbers changed on the Scrolling page belong to no preset: they are listed last, as "Custom (unsaved)",
-		// so it shows that picking a preset leaves them behind.
+		// The Scrolling page as a menu: its two tick boxes, then the presets as one choice, marked with a dot. Numbers
+		// changed on the Scrolling page belong to no preset: they are listed last, as "Custom (unsaved)", so it shows that
+		// picking a preset leaves them behind. With smooth scrolling off the choice still shows, greyed.
 		const std::vector<ScrollPreset> scrollPresets = AllScrollPresets(LoadUserScrollPresets());
 		const bool customScroll = IsCustomScroll(scrollPresets, LoadScrollPresetName(), LoadInertiaParams());
-		const std::optional<size_t> scrollPreset = settings.smoothScroll && !customScroll ? FindScrollPreset(scrollPresets, LoadScrollPresetName()) : std::nullopt;
+		const std::optional<size_t> scrollPreset = customScroll ? std::nullopt : FindScrollPreset(scrollPresets, LoadScrollPresetName());
 		const size_t builtInCount = BuiltInScrollPresets().size();
 		CMenu scrolling;
 		scrolling.CreatePopupMenu();
-		scrolling.AppendMenu(MF_STRING | (settings.smoothScroll ? 0 : MF_CHECKED), kSmoothScrollOffCommand, TrW("Off").c_str());
+		scrolling.AppendMenu(MF_STRING | (settings.pinHeaders ? MF_CHECKED : 0), kPinHeadersCommand, TrW("Pin group headers").c_str());
+		scrolling.AppendMenu(MF_STRING | (settings.smoothScroll ? MF_CHECKED : 0), kSmoothScrollCommand, TrW("Smooth scrolling").c_str());
 		scrolling.AppendMenu(MF_SEPARATOR);
+		const auto appendChoice = [&](UINT command, std::wstring name, bool chosen) {
+			MENUITEMINFOW item = { sizeof(item) };
+			item.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_STRING;
+			item.fType = MFT_RADIOCHECK;
+			item.fState = (chosen ? MFS_CHECKED : 0) | (settings.smoothScroll ? 0 : MFS_GRAYED);
+			item.wID = command;
+			item.dwTypeData = name.data();
+			scrolling.InsertMenuItem(static_cast<UINT>(scrolling.GetMenuItemCount()), TRUE, &item);
+		};
 		for (size_t index = 0; index < scrollPresets.size(); ++index) {
-			if (index == builtInCount) scrolling.AppendMenu(MF_SEPARATOR);
 			const ScrollPreset& preset = scrollPresets[index];
 			const std::string name = index < builtInCount ? Tr(preset.name.c_str()) : preset.name;
-			scrolling.AppendMenu(MF_STRING | (scrollPreset == index ? MF_CHECKED : 0), kFirstScrollPresetCommand + static_cast<UINT>(index), wide(name));
+			appendChoice(kFirstScrollPresetCommand + static_cast<UINT>(index), std::wstring(wide(name).get_ptr()), scrollPreset == index);
 		}
-		if (customScroll) {
-			scrolling.AppendMenu(MF_SEPARATOR);
-			scrolling.AppendMenu(MF_STRING | (settings.smoothScroll ? MF_CHECKED : 0), kCustomScrollCommand, TrW("Custom (unsaved)").c_str());
-		}
-		scrolling.AppendMenu(MF_SEPARATOR);
-		scrolling.AppendMenu(MF_STRING, kEditScrollingCommand, TrW("Edit...").c_str());
-		// Pinning sits with scrolling, as on the Scrolling page, below Edit... as the switches of the Columns menu do.
-		scrolling.AppendMenu(MF_SEPARATOR);
-		scrolling.AppendMenu(MF_STRING | (settings.pinHeaders ? MF_CHECKED : 0), kPinHeadersCommand, TrW("Pin group headers").c_str());
+		if (customScroll) appendChoice(kCustomScrollCommand, TrW("Custom (unsaved)"), true);
+		scrolling.AppendMenu(MF_STRING, kEditScrollingCommand, TrW("Customize...").c_str());
 
 		CMenu menu;
 		menu.CreatePopupMenu();
+		// For the column whose title was clicked. With the columns not filling the panel every width stays anyway, and
+		// stars and a heart are always kept whole.
+		const std::optional<size_t> clickedColumn = TrackColumnAt(screenPoint);
+		if (clickedColumn) {
+			const bool always = IsAlwaysWidthLocked(*clickedColumn);
+			const UINT flags = MF_STRING | (IsWidthLocked(*clickedColumn) ? MF_CHECKED : 0) | (always || !IsAutoSizeColumns() ? MF_GRAYED : 0);
+			menu.AppendMenu(flags, kLockWidthCommand, TrW("Keep width").c_str());
+			menu.AppendMenu(MF_SEPARATOR);
+		}
+		// The three submenus carry the names of the three settings pages.
 		menu.AppendMenu(MF_POPUP, columns.Detach(), TrW("Columns").c_str());
 		menu.AppendMenu(MF_POPUP, groups.Detach(), TrW("Groups").c_str());
-		menu.AppendMenu(MF_POPUP, scrolling.Detach(), TrW("Smooth scrolling").c_str());
+		menu.AppendMenu(MF_POPUP, scrolling.Detach(), TrW("Scrolling").c_str());
 
 		const UINT command = static_cast<UINT>(menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, screenPoint.x, screenPoint.y, m_hWnd));
 		if (command == kCustomColumnsCommand) {
@@ -283,22 +311,24 @@ private:
 			ShowGroupsPage(Presets()[ActivePreset()].name);
 		} else if (command == kNoGroupingCommand) {
 			ChooseUngrouped();
+		} else if (command == kDefaultGroupingCommand) {
+			ChooseDefault();
+		} else if (command == kUseDefaultColumnsCommand) {
+			UseDefaultColumns();
+		} else if (command == kColumnsAsDefaultCommand) {
+			SetColumnsAsDefault();
 		} else if (command == kAutoSizeCommand) {
 			SetAutoSizeColumns(!IsAutoSizeColumns());
+		} else if (command == kLockWidthCommand) {
+			if (clickedColumn) LockColumnWidth(*clickedColumn, !IsWidthLocked(*clickedColumn));
 		} else if (command == kEditScrollingCommand) {
 			ShowScrollingPage();
 		} else if (command == kCustomScrollCommand) {
-			// The custom numbers stay; only smooth scrolling comes back on, if it was off.
-			if (!settings.smoothScroll) {
-				ViewSettings changed = settings;
-				changed.smoothScroll = true;
-				ApplyViewSettings(changed);
-			}
-		} else if (command == kSmoothScrollOffCommand || command == kPinHeadersCommand || command == kDragColumnsCommand || command == kShowHeadersCommand) {
+			// Already the numbers in use: the line only shows that they belong to no preset.
+		} else if (command == kSmoothScrollCommand || command == kPinHeadersCommand || command == kDragColumnsCommand) {
 			ViewSettings changed = settings;
-			if (command == kSmoothScrollOffCommand) changed.smoothScroll = false;
+			if (command == kSmoothScrollCommand) changed.smoothScroll = !changed.smoothScroll;
 			else if (command == kPinHeadersCommand) changed.pinHeaders = !changed.pinHeaders;
-			else if (command == kShowHeadersCommand) changed.showColumnHeaders = !changed.showColumnHeaders;
 			else changed.dragColumns = !changed.dragColumns;
 			ApplyViewSettings(changed);
 		} else if (command >= kFirstScrollPresetCommand) {
@@ -310,8 +340,7 @@ private:
 		}
 	}
 
-	// A preset picked in the header menu is saved and used at once, as one picked on the Scrolling page and applied.
-	// Picking one also turns smooth scrolling on.
+	// Saved and used at once, as if picked on the Scrolling page and applied. Also turns smooth scrolling on.
 	static void PickScrollPreset(const ScrollPreset& preset, const ViewSettings& settings) {
 		SaveInertiaParams(preset.params);
 		SaveScrollPresetName(preset.name);

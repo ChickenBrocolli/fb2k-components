@@ -15,9 +15,6 @@
 // The records show in title formatting as %gp_liked% (1 when liked) and %gp_liked_date%.
 namespace track_store {
 
-// The record of the track. Empty when the track has none or its tags cannot be read.
-TrackRecord Get(const metadb_handle_ptr& track);
-
 // Runs change on the record of every track, once per record, and saves the records it reports as changed.
 // foobar2000 then refreshes everything that shows them: playlists, autoplaylists, searches. Main thread only.
 void Update(metadb_handle_list_cref tracks, const std::function<bool(TrackRecord&)>& change);

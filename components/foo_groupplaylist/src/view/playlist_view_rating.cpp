@@ -99,14 +99,12 @@ COLORREF PlaylistView::LikeFillColor() const {
 // The stars and the heart sit in the track row, below any subgroup labels the row carries. On the heart, the
 // position holds the like a click would give: 1 to like, 0 to unlike.
 std::optional<StarPosition> PlaylistView::StarAtPoint(CPoint clientPoint) const {
-	if (IsOnPinnedHeader(clientPoint)) return std::nullopt;
-	size_t item = 0;
-	size_t subItem = 0;
-	if (!GetItemAtPointAbsEx(PointClientToAbs(clientPoint), item, subItem)) return std::nullopt;
+	const PanelPart part = PartAt(clientPoint);
+	if (part.kind != PanelPartKind::TrackCell) return std::nullopt;
+	const size_t item = part.item;
+	const size_t subItem = part.column;
 	if (!IsRatingColumn(subItem) && !IsLikeColumn(subItem)) return std::nullopt;
 	const CRect cell = GetSubItemRect(item, subItem);
-	const int rowTop = cell.top + LabelLinesAbove(item) * GetItemHeight();
-	if (clientPoint.y < rowTop || clientPoint.y >= rowTop + GetItemHeight()) return std::nullopt;
 	if (IsLikeColumn(subItem)) return StarPosition{ item, subItem, RatingOf(item, subItem) > 0 ? 0 : 1 };
 	const int slot = StarSlotWidth();
 	const std::optional<int> rating = RatingAtOffset(clientPoint.x - cell.left, RatingGapWidth(slot, static_cast<int>(GetColumnSpacing())), slot);
@@ -144,8 +142,9 @@ LRESULT PlaylistView::OnStarMouseMove(UINT message, WPARAM buttons, LPARAM posit
 	return 0;
 }
 
-// A click on a star, or on the gap before the first star, rates the track (RatingAfterClick) and goes no further, so it neither changes the selection
-// nor starts a drag. The second press of a double click is dropped, because passed on it would start playback.
+// A click on a star, or on the gap before the first star, rates the track (RatingAfterClick), and one on the heart turns
+// it over. The press goes no further, so it neither changes the selection nor starts a drag. The second press of a
+// double click is dropped, because passed on it would start playback.
 LRESULT PlaylistView::OnStarButtonDown(UINT message, WPARAM, LPARAM position, BOOL& handled) {
 	const std::optional<StarPosition> hit = StarAtPoint(CPoint(position));
 	if (!hit) {

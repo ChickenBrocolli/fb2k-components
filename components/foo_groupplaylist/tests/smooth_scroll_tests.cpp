@@ -84,7 +84,7 @@ void AnInertiaTurnTheOtherWayStopsTheCoasting() {
 }
 
 
-// The defaults are the feel the user picked from the test styles, kept as the Default preset.
+// The Default scroll preset is these numbers.
 void TheDefaultNumbersAreThePickedFeel() {
 	const InertiaParams defaults;
 	CHECK(defaults.tauMs == 90.0 && defaults.distanceScale == 1.0 && defaults.quickGapMs == 120.0);
@@ -155,8 +155,8 @@ void TheStepAndTheMaximumShapeTheAcceleration() {
 	CHECK(AccelerationFactor(3) == 1.0 + 0.4 * 3);
 }
 
-// Only whole refreshes are skipped, so frames that take less than a refresh skip none: the 9 ms frames of a 60 Hz
-// laptop kept their full frame rate only after ui_helpers's half-refresh threshold was dropped.
+// Frames that take less than a refresh skip none, so 9 ms frames keep the full frame rate of a 60 Hz screen. (The
+// half-refresh threshold of ui_helpers would halve it.)
 void PaintingSkipsOnlyTheWholeRefreshesItTakes() {
 	CHECK(RefreshesToSkip(9.0, 16.7) == 0);
 	CHECK(RefreshesToSkip(16.6, 16.7) == 0);

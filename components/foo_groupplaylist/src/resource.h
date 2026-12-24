@@ -6,36 +6,23 @@
 #define IDC_COLUMN_NEW       1002
 #define IDC_COLUMN_DELETE    1003
 #define IDC_COLUMN_NAME      1004
-#define IDC_COLUMN_PATTERN   1005
+#define IDC_COLUMN_BOX       1005
 #define IDC_COLUMN_ALIGN     1006
 #define IDC_COLUMN_RESTORE   1015
 #define IDC_COLUMN_SYNTAX    1007
-#define IDC_COLUMN_INSERT    1008
+#define IDC_COLUMN_CODE      1008
 #define IDC_COLUMN_PREVIEW   1009
 #define IDC_COLUMN_UP        1010
 #define IDC_COLUMN_DOWN      1011
 #define IDC_COLUMN_DUPLICATE 1012
+#define IDC_COLUMN_FIELDS    1013
+#define IDC_COLUMN_NOTE      1014
 
 #define IDD_GROUPS_PAGE      102
 
 #define IDC_PRESET_LIST             1101
 #define IDC_PRESET_NEW              1102
 #define IDC_PRESET_DELETE           1103
-#define IDC_PRESET_NAME             1104
-#define IDC_PRESET_HEADER           1105
-#define IDC_PRESET_HEADER_INSERT    1106
-#define IDC_PRESET_COVER            1107
-#define IDC_PRESET_COVER_INSERT     1108
-#define IDC_PRESET_COVER_TEXT       1109
-#define IDC_PRESET_SUBGROUPS        1110
-#define IDC_PRESET_SUBGROUP_INSERT  1111
-#define IDC_PRESET_PREVIEW          1112
-#define IDC_PRESET_SYNTAX           1113
-#define IDC_PRESET_HIDE_UNIFORM     1114
-#define IDC_PRESET_UP               1115
-#define IDC_PRESET_DOWN             1116
-#define IDC_PRESET_SORT             1117
-#define IDC_PRESET_SORT_INSERT      1118
 #define IDC_PRESET_ADD_NEW          1119
 
 #define IDD_PREFERENCES      103
@@ -68,8 +55,6 @@
 #define IDC_PREF_IMPORT             1225
 #define IDC_PREF_DRAG_COLUMNS       1226
 #define IDC_PREF_ANIMATE_COLUMNS    1250
-#define IDC_PREF_TRACK_SUMMARY      1227
-#define IDC_PREF_SUMMARY_PLACE      1228
 #define IDC_PREF_SHOW_HEADERS       1222
 #define IDC_PREF_HEADER_COLOR_CUSTOM 1229
 #define IDC_PREF_LABEL_COLOR_CUSTOM 1230
@@ -80,10 +65,11 @@
 #define IDD_SCROLL_PAGE      104
 #define IDD_SORT_BY          105
 #define IDD_RATING_PAGE      106
-#define IDD_INFO_LINES       107
-#define IDC_LIKE_STYLE_ACCENT       1601
-#define IDC_LIKE_STYLE_EMOJI        1602
-#define IDC_LIKE_COLOR_CUSTOM       1603
+#define IDD_PRESET_EDITOR    108
+// One radio button per HeartLook, in its order.
+#define IDC_LIKE_LOOK_EMOJI         1601
+#define IDC_LIKE_LOOK_STAR_COLOR    1602
+#define IDC_LIKE_LOOK_OWN_COLOR     1603
 #define IDC_LIKE_SWATCH             1604
 #define IDC_LIKE_COLOR              1605
 #define IDC_PREF_LIKE_STORAGE       1606
@@ -108,11 +94,9 @@
 #define IDC_SCROLL_NEW_NAME         1327
 #define IDC_SCROLL_SAVE_NEW         1328
 #define IDC_SCROLL_OVERWRITE        1329
-#define IDC_INFO_LIST               1340
-#define IDC_INFO_DEFAULT            1341
-#define IDC_INFO_EDIT               1342
-#define IDC_PRESET_INFO_NOTE        1343
-#define IDC_PRESET_INFO_RESET       1344
+#define IDC_PRESET_EDIT             1349
+#define IDC_PRESET_USE              1607
+#define IDC_PRESET_DEFAULT          1608
 
 #ifndef IDC_STATIC
 #define IDC_STATIC           (-1)

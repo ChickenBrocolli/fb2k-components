@@ -11,8 +11,8 @@ using FileTime = uint64_t;
 // What GroupPlaylist keeps about one track in its own store (track_store.h): whether it is liked. Ratings and play
 // history are the Playback Statistics component's.
 struct TrackRecord {
-	// What 0.10.0 kept here in place of Playback Statistics. No longer filled or shown; the fields stay so that
-	// saved records read and write as before.
+	// Ratings and play history that 0.10.0 kept here. Neither filled nor shown; the fields stay so that saved records
+	// keep their layout and their values.
 	struct Legacy0100 {
 		uint32_t rating = 0;
 		uint32_t playCount = 0;

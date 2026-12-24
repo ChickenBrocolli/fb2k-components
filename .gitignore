@@ -25,5 +25,10 @@ ipch/
 dist/
 publish/
 
+# Code navigation files made on this PC: tools\make-compile-commands.ps1 (clangd and its index) and graphify
+compile_commands.json
+.cache/
+graphify-out/
+
 # Forum and Reddit feedback collected by the user, kept out of git
 .feedback/

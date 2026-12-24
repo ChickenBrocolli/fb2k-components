@@ -17,7 +17,10 @@
 
 #include "columns/column_fit.h"
 #include "columns/column_store.h"
-#include "view/info_lines_popup.h"
+#include "view/cover_line_name.h"
+#include "view/header_line.h"
+#include "view/panels.h"
+#include "view/playlist_lock.h"
 #include "view/playlist_view.h"
 #include "settings/preferences_pages.h"
 #include "groups/preset_store.h"
@@ -29,6 +32,9 @@
 #include "settings/view_settings_fields.h"
 
 namespace {
+
+// The narrowest a track column gets from a drag while the columns fill the panel (96 DPI pixels).
+constexpr int kMinFitColumnWidth = 16;
 
 std::wstring_view View(const pfc::stringcvt::string_os_from_utf8& text) {
 	return std::wstring_view(text.get_ptr(), text.length());
@@ -63,10 +69,13 @@ void DrawSeeThrough(CDCHandle dc, const CRect& rect, BYTE opacity, Draw&& draw) 
 	}
 }
 
-// Sizes in pixels at 96 DPI. The cover size is a setting, and its margin is in view_settings_rules.h.
+// How much of the lifted column covers what is under it, out of 255.
+constexpr BYTE kLiftedColumnOpacity = 180;
+
+// The space above a group header and between the blocks of a group, in pixels at 96 DPI.
 constexpr int kBlockGap = 12;
 
-// The other animations (effects.h), always on: track column widths slide to a fit or as a column is shown or hidden,
+// The animations that are always on (effects.h): track column widths slide to a fit or as a column is shown or hidden,
 // a cover that finishes loading fades in, and a clicked heart or star grows by a third and goes back.
 constexpr double kCoverFadeMs = 150;
 constexpr double kWidthSlideMs = 120;
@@ -80,15 +89,43 @@ constexpr GUID guid_playlist_columns = { 0x8d3f1b62, 0x5e47, 0x4c0a, { 0xb9, 0x2
 
 } // namespace
 
-// Inline, not in the anonymous namespace, so every file shares this one list.
-// Every panel that exists, so a change to the shared custom columns reaches all of them.
+// Every panel that exists, so a change to what they share reaches all of them. Inline, not in the anonymous namespace,
+// so every file uses this one list.
 inline std::vector<PlaylistView*>& LiveViews() {
 	static std::vector<PlaylistView*> views;
 	return views;
 }
 
+// The drag a panel started and the tracks it carries, from its start until a panel takes the drop or it ends elsewhere,
+// so whichever panel it is over knows it (PlaylistView::DropHere). None after that: the view moving under the pointer no
+// longer changes where a release goes. Windows runs one drag at a time, and one from another foobar2000 is not here.
+struct PanelDrag {
+	Drag drag;
+	metadb_handle_list tracks;
+};
+inline std::optional<PanelDrag>& RunningPanelDrag() {
+	static std::optional<PanelDrag> running;
+	return running;
+}
+
+// True when the panel or one of its child windows is what shows at a point of the screen, not a window on top of it.
+inline bool ShowsAt(HWND panel, CPoint screenPoint) {
+	const HWND under = WindowFromPoint(screenPoint);
+	return under != NULL && (under == panel || IsChild(panel, under));
+}
+
+// The Groups page's choices not applied yet (ShowGroupsPageChoices), one list for every panel, so a panel made or
+// switched to another playlist while the page is open takes its choice from here.
+inline std::vector<ChoicePreview>& GroupsPageChoices() {
+	static std::vector<ChoicePreview> choices;
+	return choices;
+}
+
+// The playlist property holds the preset name, or kUngroupedPresetMark for "None". None when nothing was picked.
+std::optional<std::string> PickedPreset(t_size playlist);
+
 // Draws with draw at scale times its size around the middle of rect, through a world transform, for a heart or star
-// that pops. At scale 1 it just draws.
+// that pops.
 template <typename Draw>
 static void DrawScaled(CDCHandle dc, const CRect& rect, double scale, Draw&& draw) {
 	if (scale == 1) {

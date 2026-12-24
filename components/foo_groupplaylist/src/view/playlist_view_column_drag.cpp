@@ -109,8 +109,7 @@ void PlaylistView::MoveColumnDrag(int x) {
 	ShowColumnOrder(m_columnDrag->Order());
 }
 
-// keep: the order on screen stays (a drop). Otherwise the columns go back to where they were (the mouse lost). A drop
-// is undone with Ctrl+Z instead of an Esc during the drag.
+// keep: the order on screen stays (a drop). Otherwise the columns go back to where they were (the mouse lost).
 // The dragged column slides from under the pointer into its place, and on a cancel every column slides back.
 void PlaylistView::EndColumnDrag(bool keep) {
 	m_headerDrag = HeaderDrag::Ended;
@@ -182,11 +181,7 @@ void PlaylistView::RestoreColumnState(const ColumnState& state) {
 	std::vector<std::string> listNames;
 	for (const ColumnLayout::Column& column : m_layout.columns) listNames.push_back(column.name);
 	if (state.listNames != listNames || state.order.size() != GetColumnCount() || state.widths.size() != GetColumnCount()) {
-		// The cover column is as wide as the album art, a setting of all panels that may have changed since, so it keeps
-		// its width now (as EnterPlaylistColumns does).
-		ColumnLayout layout = state.layout;
-		layout.coverWidth = CapturedLayout().coverWidth;
-		SetColumnLayout(layout);
+		SetColumnLayout(state.layout);
 		return;
 	}
 	// The saved proportions come back with the order, as the columns fill the panel by them.
@@ -209,7 +204,8 @@ void PlaylistView::RestoreColumnState(const ColumnState& state) {
 	});
 }
 
-// The columns slide from where they are to their places in the new order, as after a drop.
+// The columns slide from where they are to their places in the new order. They stop there: only the columns of a drag by
+// hand go a little past their places (kColumnSlideOvershoot).
 void PlaylistView::SlideToColumnOrder(const std::vector<int>& order) {
 	const std::vector<int> current = GetColumnOrderArray();
 	if (AnimateColumnMoves()) {
@@ -226,7 +222,7 @@ void PlaylistView::SlideToColumnOrder(const std::vector<int>& order) {
 		const std::vector<int> before = lefts(current);
 		const std::vector<int> after = lefts(order);
 		const double now = NowMs();
-		m_columnSlides.emplace(current.size(), kColumnSlideMs, kColumnSlideOvershoot);
+		m_columnSlides.emplace(current.size(), kColumnSlideMs);
 		for (size_t column = 0; column < current.size(); ++column) {
 			if (before[column] != after[column]) m_columnSlides->StartFrom(column, before[column] - after[column], now);
 		}
@@ -280,15 +276,34 @@ void PlaylistView::DrawColumnFrame() {
 	m_columnFrameMs = NowMs();
 	RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 	if (!ColumnsMoving()) {
-		m_columnClock.Pause();
+		PauseClock(m_columnClock, kColumnClockTimer);
 		if (!m_columnDrag) m_columnSlides.reset();
 	}
 }
 
-// The slides are drawn once per display refresh, on the thread that times smooth scrolling (smooth_scroll.h).
+// The slides are drawn once per display refresh, timed by a thread as smooth scrolling is (smooth_scroll.h).
 void PlaylistView::StartColumnClock() {
 	const HWND wnd = m_hWnd;
+	if (!m_columnClock.IsActive()) KillTimer(kColumnClockTimer);
 	m_columnClock.Start([wnd] { SendMessageTimeout(wnd, kColumnSlideMessage, 0, 0, SMTO_BLOCK, 50, nullptr); });
+}
+
+// A paused clock still wakes once per display refresh. As the wheel's does (SmoothScrollHelper), it stops after a while
+// with nothing to draw, and the next animation starts it again.
+void PlaylistView::PauseClock(SmoothScrollTimingThread& clock, UINT_PTR timer) {
+	clock.Pause();
+	SetTimer(timer, 2500);
+}
+
+LRESULT PlaylistView::OnClockTimer(UINT, WPARAM timer, LPARAM, BOOL& handled) {
+	SmoothScrollTimingThread* const clock = timer == kColumnClockTimer ? &m_columnClock : timer == kEffectClockTimer ? &m_effectClock : nullptr;
+	if (!clock) {
+		handled = FALSE;
+		return 0;
+	}
+	KillTimer(timer);
+	clock->Stop();
+	return 0;
 }
 
 LRESULT PlaylistView::OnColumnSlideFrame(UINT, WPARAM, LPARAM, BOOL&) {
@@ -298,7 +313,9 @@ LRESULT PlaylistView::OnColumnSlideFrame(UINT, WPARAM, LPARAM, BOOL&) {
 
 void PlaylistView::StartEffectClock() {
 	const HWND wnd = m_hWnd;
-	if (wnd) m_effectClock.Start([wnd] { SendMessageTimeout(wnd, kEffectFrameMessage, 0, 0, SMTO_BLOCK, 50, nullptr); });
+	if (!wnd) return;
+	if (!m_effectClock.IsActive()) KillTimer(kEffectClockTimer);
+	m_effectClock.Start([wnd] { SendMessageTimeout(wnd, kEffectFrameMessage, 0, 0, SMTO_BLOCK, 50, nullptr); });
 }
 
 // One frame of every animation that runs. Painting a fading cover or a popping cell asks for the next frame again
@@ -314,9 +331,8 @@ LRESULT PlaylistView::OnEffectFrame(UINT, WPARAM, LPARAM, BOOL&) {
 			running = true;
 		}
 	}
-	if (m_coversFading) {
-		m_coversFading = false;
-		Invalidate(FALSE);
+	if (!m_fadingCovers.Empty()) {
+		for (const EffectRect& place : m_fadingCovers.Take()) InvalidateRect(CRect(place.left, place.top, place.right, place.bottom), FALSE);
 		running = true;
 	}
 	if (m_pop) {
@@ -329,9 +345,10 @@ LRESULT PlaylistView::OnEffectFrame(UINT, WPARAM, LPARAM, BOOL&) {
 		if (now - *m_sortArrowFadeStart >= kSortArrowFadeMs) m_sortArrowFadeStart.reset();
 		running = true;
 	}
-	if (m_dropScrollTickMs && StepDropScroll(now)) running = true;
+	if (m_dropScroll.Running() && StepDropScroll(now)) running = true;
+	if (StepCoverLineFlow()) running = true;
 	if (running) UpdateWindow();
-	else m_effectClock.Pause();
+	else PauseClock(m_effectClock, kEffectClockTimer);
 	return 0;
 }
 
@@ -370,19 +387,37 @@ void PlaylistView::ApplyHeaderDragging() {
 	GetHeaderCtrl().ModifyStyle(m_settings.dragColumns ? 0 : HDS_DRAGDROP, m_settings.dragColumns ? HDS_DRAGDROP : 0);
 }
 
+// The header control erases straight to the screen (the list fills the strip with its background) and then writes its
+// titles, for every width it is given while widths slide. A frame shown in between would be an empty header strip, so
+// here both go to a buffer, which is shown at once.
+static void PaintHeaderBuffered(HWND window) {
+	CPaintDC paint(window);
+	// The whole header, not only the part to update: the titles drawn with DirectWrite take the buffer's own
+	// coordinates, so a buffer starting right of the left edge would move them out of it.
+	CRect client;
+	::GetClientRect(window, client);
+	CMemoryDC buffer(paint.m_hDC, client);
+	DefSubclassProc(window, WM_ERASEBKGND, reinterpret_cast<WPARAM>(buffer.m_hDC), 0);
+	DefSubclassProc(window, WM_PAINT, reinterpret_cast<WPARAM>(buffer.m_hDC), 0);
+}
+
 // "Show column headers" off: the header control stays, because it holds the column widths and order, and is only
 // hidden. The list control lays the header out by asking it (HDM_LAYOUT) and hides it and the line below it when
 // the answer is no, on every resize, scroll, font and theme change. So the answer is given here, in one place.
 LRESULT CALLBACK PlaylistView::HeaderProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR view) {
 	PlaylistView* const owner = reinterpret_cast<PlaylistView*>(view);
 	if (message == HDM_LAYOUT && !owner->m_settings.showColumnHeaders) return FALSE;
-	if (owner->ColumnsMoving()) {
-		if (message == WM_PAINT) {
-			owner->PaintMovingHeader(window);
-			return 0;
-		}
-		if (message == WM_ERASEBKGND) return TRUE;
+	// With its redrawing off the header still paints on every width it is given, but only its background, which would
+	// stay on screen until the next frame. The paint waits instead, the part to update kept, until redrawing is back on.
+	if (message == WM_SETREDRAW) owner->m_headerRedraws = wParam != FALSE;
+	if (message == WM_PAINT && wParam == 0) {
+		if (!owner->m_headerRedraws) return 0;
+		if (owner->ColumnsMoving()) owner->PaintMovingHeader(window);
+		else PaintHeaderBuffered(window);
+		return 0;
 	}
+	// Erased only into the buffer, with the rest.
+	if (message == WM_ERASEBKGND) return TRUE;
 	// A title waiting to move (WaitForColumnDrag) counts from the press.
 	if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) {
 		owner->m_headerPressTime = static_cast<DWORD>(::GetMessageTime());

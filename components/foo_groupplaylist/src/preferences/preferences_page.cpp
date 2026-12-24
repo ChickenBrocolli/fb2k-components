@@ -3,7 +3,8 @@
 #include <helpers/atl-misc.h>
 #include <helpers/DarkMode.h>
 
-#include "view/playlist_view.h"
+#include "controls/ui_kit.h"
+#include "view/panels.h"
 #include "settings/preferences_pages.h"
 #include "resource.h"
 #include "preferences/settings_transfer.h"
@@ -30,12 +31,6 @@ struct PageValues {
 
 PageValues SavedValues() {
 	return { { LoadViewSettings() }, GetUiLanguage(), GetTextRendering() };
-}
-
-// foobar2000's highlight colour (Default UI colours), which the group header and label text use without their own.
-COLORREF FoobarHighlightColor() {
-	const ui_config_manager::ptr colors = ui_config_manager::tryGet();
-	return colors.is_valid() ? colors->getSysColor(COLOR_HOTLIGHT) : GetSysColor(COLOR_HOTLIGHT);
 }
 
 const wchar_t kMessageTitle[] = L"GroupPlaylist";
@@ -95,17 +90,17 @@ public:
 		// This also redraws the column titles and track counts, so a new language or text rendering shows in every panel.
 		ViewSettings view = LoadViewSettings();
 		m_values.view.CopyTo(view);
-		PlaylistView::ApplyViewSettings(view);
-		if (languageChanged) {
-			m_texts.Retranslate();
-			FillChoices();
-			ShowValues();
-		}
+		ApplyViewSettings(view);
 		m_callback->on_state_changed();
 	}
 
 	void reset() override {
-		m_values = { DefaultViewSettings(), UiLanguage::Automatic, TextRendering::Automatic };
+		// The track summary setting is not on the page: it only says how presets saved without right ends of their own show
+		// them (OldRightEndsOf). A reset leaves it, so those presets keep their look.
+		ViewSettings view = DefaultViewSettings();
+		view.showTrackSummary = m_values.view.fields.showTrackSummary;
+		view.trackSummaryPlace = m_values.view.fields.trackSummaryPlace;
+		m_values = { view, UiLanguage::Automatic, TextRendering::Automatic };
 		ShowValues();
 		ShowPreferencesPreview();
 		m_callback->on_state_changed();
@@ -122,8 +117,6 @@ public:
 		COMMAND_ID_HANDLER_EX(IDC_PREF_PRESET_PER_LIST, OnCheckChanged)
 		COMMAND_ID_HANDLER_EX(IDC_PREF_DIM_BRACKETS, OnCheckChanged)
 		COMMAND_ID_HANDLER_EX(IDC_PREF_COLLAPSE_NO_ART, OnCheckChanged)
-		COMMAND_ID_HANDLER_EX(IDC_PREF_TRACK_SUMMARY, OnCheckChanged)
-		COMMAND_HANDLER_EX(IDC_PREF_SUMMARY_PLACE, CBN_SELCHANGE, OnSummaryPlaceChanged)
 		COMMAND_ID_HANDLER_EX(IDC_PREF_SORT_ON_CLICK, OnCheckChanged)
 		COMMAND_ID_HANDLER_EX(IDC_PREF_DRAG_COLUMNS, OnCheckChanged)
 		COMMAND_HANDLER_EX(IDC_PREF_ANIMATE_COLUMNS, CBN_SELCHANGE, OnColumnMoveStyleChanged)
@@ -146,7 +139,10 @@ public:
 private:
 	BOOL OnInitDialog(CWindow, LPARAM) {
 		m_dark.AddDialogWithControls(*this);
-		m_texts.Translate(*this);
+		m_texts.Translate(*this, [this] {
+			FillChoices();
+			ShowValues();
+		});
 		CUpDownCtrl(GetDlgItem(IDC_PREF_ROW_PADDING_SPIN)).SetRange(kMinRowPadding, kMaxRowPadding);
 		CUpDownCtrl(GetDlgItem(IDC_PREF_COVER_SIZE_SPIN)).SetRange(kMinCoverSize, kMaxCoverSize);
 		FillChoices();
@@ -176,8 +172,7 @@ private:
 		language.AddString(L"한국어");
 		language.GetWindowRect(box);
 		language.SetDroppedWidth(box.Width() * 3 / 2);
-		// The order follows TextRendering. The names are for those who know them (a Wine user asks for GDI); what
-		// each choice does is beside it, and the first one says to leave it if unsure.
+		// The order follows TextRendering.
 		CComboBox rendering(GetDlgItem(IDC_PREF_TEXT_RENDERING));
 		rendering.ResetContent();
 		rendering.AddString(TrW("Automatic (recommended)").c_str());
@@ -185,13 +180,7 @@ private:
 		rendering.AddString(TrW("GDI: compatible, emoji in black and white").c_str());
 		rendering.GetWindowRect(box);
 		rendering.SetDroppedWidth(box.Width() * 5 / 2);
-		// The order follows TrackSummaryPlace.
-		CComboBox summaryPlace(GetDlgItem(IDC_PREF_SUMMARY_PLACE));
-		summaryPlace.ResetContent();
-		summaryPlace.AddString(TrW("Group headers and label rows").c_str());
-		summaryPlace.AddString(TrW("Group headers only").c_str());
-		summaryPlace.AddString(TrW("Label rows only").c_str());
-		// How a dragged column moves: first with animation (animateColumnMoves on), then without.
+		// The first item is animateColumnMoves on.
 		CComboBox columnMoves(GetDlgItem(IDC_PREF_ANIMATE_COLUMNS));
 		columnMoves.ResetContent();
 		columnMoves.AddString(TrW("With animation").c_str());
@@ -209,8 +198,6 @@ private:
 		CheckDlgButton(IDC_PREF_PRESET_PER_LIST, view.presetPerPlaylist ? BST_CHECKED : BST_UNCHECKED);
 		CheckDlgButton(IDC_PREF_DIM_BRACKETS, view.dimBrackets ? BST_CHECKED : BST_UNCHECKED);
 		CheckDlgButton(IDC_PREF_COLLAPSE_NO_ART, view.collapseMissingArt ? BST_CHECKED : BST_UNCHECKED);
-		CheckDlgButton(IDC_PREF_TRACK_SUMMARY, view.showTrackSummary ? BST_CHECKED : BST_UNCHECKED);
-		CComboBox(GetDlgItem(IDC_PREF_SUMMARY_PLACE)).SetCurSel(static_cast<int>(view.trackSummaryPlace));
 		CheckDlgButton(IDC_PREF_SORT_ON_CLICK, view.sortOnHeaderClick ? BST_CHECKED : BST_UNCHECKED);
 		CheckDlgButton(IDC_PREF_DRAG_COLUMNS, view.dragColumns ? BST_CHECKED : BST_UNCHECKED);
 		CComboBox(GetDlgItem(IDC_PREF_ANIMATE_COLUMNS)).SetCurSel(view.animateColumnMoves ? 0 : 1);
@@ -235,7 +222,6 @@ private:
 		GetDlgItem(IDC_PREF_TRACK_FONT_NAME).EnableWindow(view.customTrackFont);
 		GetDlgItem(IDC_PREF_HEADER_FONT_BUTTON).EnableWindow(view.customHeaderFont);
 		GetDlgItem(IDC_PREF_HEADER_FONT_NAME).EnableWindow(view.customHeaderFont);
-		GetDlgItem(IDC_PREF_SUMMARY_PLACE).EnableWindow(view.showTrackSummary);
 		GetDlgItem(IDC_PREF_ANIMATE_COLUMNS).EnableWindow(view.dragColumns);
 		GetDlgItem(IDC_PREF_HEADER_COLOR).EnableWindow(view.customHeaderColor);
 		GetDlgItem(IDC_PREF_LABEL_COLOR).EnableWindow(view.customLabelColor);
@@ -260,7 +246,6 @@ private:
 		case IDC_PREF_PRESET_PER_LIST: view.presetPerPlaylist = checked; break;
 		case IDC_PREF_DIM_BRACKETS: view.dimBrackets = checked; break;
 		case IDC_PREF_COLLAPSE_NO_ART: view.collapseMissingArt = checked; break;
-		case IDC_PREF_TRACK_SUMMARY: view.showTrackSummary = checked; break;
 		case IDC_PREF_SORT_ON_CLICK: view.sortOnHeaderClick = checked; break;
 		case IDC_PREF_DRAG_COLUMNS: view.dragColumns = checked; break;
 		case IDC_PREF_SHOW_HEADERS: view.showColumnHeaders = checked; break;
@@ -281,14 +266,8 @@ private:
 		else m_values.view.fields.coverSize = clamped;
 		// While a number is being typed ("1", "15" on the way to 150) it can lie outside the range. The panels wait
 		// for a number inside it rather than flash the smallest album art.
-		if (clamped == value) ShowPreferencesPreview();
+		if (clamped == value) ShowPreferencesPreview(id == IDC_PREF_ROW_PADDING ? PreviewChange::Any : PreviewChange::CoverSizeOnly);
 		m_callback->on_state_changed();
-	}
-
-	void OnSummaryPlaceChanged(UINT, int, CWindow) {
-		const int index = CComboBox(GetDlgItem(IDC_PREF_SUMMARY_PLACE)).GetCurSel();
-		if (index >= 0) m_values.view.fields.trackSummaryPlace = TrackSummaryPlaceFrom(index);
-		Changed();
 	}
 
 	void OnColumnMoveStyleChanged(UINT, int, CWindow) {
@@ -360,7 +339,6 @@ private:
 		}
 		const std::wstring question = TrW("Replace the current GroupPlaylist settings with the settings in this file? Changes on this page that were not applied are lost.");
 		if (MessageBox(question.c_str(), kMessageTitle, MB_YESNO | MB_ICONQUESTION) != IDYES) return;
-		const UiLanguage language = GetUiLanguage();
 		ImportSettingsText(*text);
 		ReloadColumnsPage();
 		ReloadGroupsPage();
@@ -369,10 +347,6 @@ private:
 		m_values = SavedValues();
 		m_lastSaved = m_values.view.fields;
 		ShowPreferencesPreview();
-		if (GetUiLanguage() != language) {
-			m_texts.Retranslate();
-			FillChoices();
-		}
 		ShowValues();
 		m_callback->on_state_changed();
 		MessageBox(TrW("The settings were loaded.").c_str(), kMessageTitle, MB_OK | MB_ICONINFORMATION);
@@ -427,6 +401,5 @@ void PanelSettingsChanged() {
 void ShowPreferencesPreview(PreviewChange change) {
 	ViewSettings shown = LoadViewSettings();
 	if (PreferencesDialog::s_open) shown = PreferencesDialog::s_open->WithEdits(shown);
-	PlaylistView::ShowViewSettings(WithRatingPageEdits(WithScrollingPageEdits(shown)), change);
+	ShowViewSettings(WithRatingPageEdits(WithScrollingPageEdits(shown)), change);
 }
-

@@ -25,7 +25,7 @@ struct ScrollPreset {
 // The English names are the keys (ui_text.h has the Korean ones). Default scrolls as a new installation does.
 // The glide time acts as the weight of a sledge that a notch pushes: a light one jumps to speed and stops at once,
 // a heavy one gets going slowly and keeps rolling.
-//   Default  the feel the user picked from the test styles
+//   Default  the numbers of InertiaParams
 //   Light    half the glide, hardly any speed-up: easy to place exactly
 //   Heavy    nearly three times the glide, a slow notch moves only three quarters, quick notches pile up to five times
 inline std::vector<ScrollPreset> BuiltInScrollPresets() {

@@ -57,18 +57,20 @@ struct ColumnDef {
 	// Built-in columns only: the name the user gave it. Empty shows the built-in name in the current language.
 	// The column is still found by name, so panels keep its place and width.
 	std::string title;
+	// "Keep width": while the columns fill the panel, this column keeps its width. Kept as a list of names, built-in
+	// and custom (LoadWidthLockedColumns).
+	bool widthLocked = false;
 };
 
-// Which columns a panel shows, in display order, with their widths.
+// Which columns a panel shows, in display order, with their widths. The cover column has no width of its own: it is as
+// wide as the album art, a setting of every panel (CoverColumnWidth).
 struct ColumnLayout {
 	struct Column {
 		std::string name;
 		WidthAt96Dpi width;
 	};
-	WidthAt96Dpi coverWidth = { 106 };
 	WidthAt96Dpi infoWidth = { 130 };
 	std::vector<Column> columns;
-	// Where the cover and info columns sit on screen. They start at the left, as before they could be moved.
 	BlockColumnPlaces places;
 };
 
@@ -157,7 +159,7 @@ inline std::vector<ColumnDef> OrderColumnDefs(const std::vector<ColumnDef>& defs
 	return ordered;
 }
 
-// The built-in columns, with the named ones left out of the Columns menu.
+// The built-in columns, with those in hiddenNames left out of the Columns menu.
 inline std::vector<ColumnDef> BuiltInColumnDefsForMenu(const std::vector<std::string>& hiddenNames) {
 	std::vector<ColumnDef> defs = BuiltInColumnDefs();
 	for (ColumnDef& def : defs) {
@@ -226,13 +228,12 @@ inline std::vector<BuiltInColumnEdit> BuiltInEditsFrom(const std::vector<ColumnD
 	return edits;
 }
 
-// A new installation starts with no custom columns. The Columns preferences page adds them.
 inline std::vector<ColumnDef> DefaultCustomColumnDefs() {
 	return {};
 }
 
 // What a new panel shows. Album and artist are left out because the group header and the cover text show them.
-// The heart sits just before the length, as in most players. A panel set up before keeps its own columns.
+// The heart sits just before the length, as in most players.
 inline ColumnLayout DefaultColumnLayout() {
 	ColumnLayout layout;
 	layout.columns = { { "Playing", 28 }, { "Track", 50 }, { "Title", 300 }, { "Like", 40 }, { "Duration", 70 } };
@@ -249,7 +250,7 @@ inline std::string SerializeColumnDefs(const std::vector<ColumnDef>& defs) {
 	return out;
 }
 
-// A line with fewer than four fields or an empty name is skipped. An unknown alignment reads as Left.
+// A line with fewer than four fields or an empty name is skipped.
 inline std::vector<ColumnDef> ParseColumnDefs(const std::string& text) {
 	std::vector<ColumnDef> defs;
 	for (const std::vector<std::string>& fields : SplitFieldLines(text)) {
@@ -265,8 +266,9 @@ inline std::vector<ColumnDef> ParseColumnDefs(const std::string& text) {
 
 // Text form of a column layout (tab_lines.h), kept with a playlist that remembers its own columns. The first line is
 // "layout", the cover and info widths and their places; each further line a track column's name and width.
+// The cover width is always 0, which is no width: older versions saved one, and read 0 as their default.
 inline std::string SerializeColumnLayout(const ColumnLayout& layout) {
-	std::string out = JoinFieldLine({ "layout", std::to_string(layout.coverWidth.value), std::to_string(layout.infoWidth.value),
+	std::string out = JoinFieldLine({ "layout", "0", std::to_string(layout.infoWidth.value),
 		std::to_string(layout.places.cover), std::to_string(layout.places.info) });
 	for (const ColumnLayout::Column& column : layout.columns) out += JoinFieldLine({ column.name, std::to_string(column.width.value) });
 	return out;
@@ -277,9 +279,7 @@ inline std::optional<ColumnLayout> ParseColumnLayout(const std::string& text) {
 	const std::vector<std::vector<std::string>> lines = SplitFieldLines(text);
 	if (lines.empty() || lines[0].size() < 5 || lines[0][0] != "layout") return std::nullopt;
 	ColumnLayout layout;
-	const float cover = static_cast<float>(std::atof(lines[0][1].c_str()));
 	const float info = static_cast<float>(std::atof(lines[0][2].c_str()));
-	if (cover > 0) layout.coverWidth = { cover };
 	if (info > 0) layout.infoWidth = { info };
 	layout.places = { static_cast<size_t>(std::strtoul(lines[0][3].c_str(), nullptr, 10)), static_cast<size_t>(std::strtoul(lines[0][4].c_str(), nullptr, 10)) };
 	for (size_t index = 1; index < lines.size(); ++index) {
@@ -292,11 +292,25 @@ inline std::optional<ColumnLayout> ParseColumnLayout(const std::string& text) {
 	return layout;
 }
 
+// The name a column has after the renames, old name to new name: its own when it is not among them. Each name is changed
+// once, so two columns can swap theirs.
+inline std::string ColumnNameNow(const std::string& name, const std::vector<std::pair<std::string, std::string>>& renames) {
+	for (const auto& [from, to] : renames) {
+		if (name == from) return to;
+	}
+	return name;
+}
+
+// The columns keep their places and widths.
+inline void RenameColumns(ColumnLayout& layout, const std::vector<std::pair<std::string, std::string>>& renames) {
+	for (ColumnLayout::Column& column : layout.columns) column.name = ColumnNameNow(column.name, renames);
+}
+
 // The same columns in the same order and places, with widths within half a pixel: the header reads widths back
 // as fractions of a pixel, so a layout that was not touched compares equal to itself.
 inline bool SameColumnLayout(const ColumnLayout& a, const ColumnLayout& b) {
 	const auto within = [](WidthAt96Dpi x, WidthAt96Dpi y) { return std::fabs(x.value - y.value) < 0.5f; };
-	if (a.columns.size() != b.columns.size() || !(a.places == b.places) || !within(a.coverWidth, b.coverWidth) || !within(a.infoWidth, b.infoWidth)) return false;
+	if (a.columns.size() != b.columns.size() || !(a.places == b.places) || !within(a.infoWidth, b.infoWidth)) return false;
 	for (size_t index = 0; index < a.columns.size(); ++index) {
 		if (a.columns[index].name != b.columns[index].name || !within(a.columns[index].width, b.columns[index].width)) return false;
 	}

@@ -1,3 +1,6 @@
 # controls
 
-- foobar2000's dark mode hooks swap a dialog's Windows list view for foobar2000's own list, which reports no drag (`LVN_BEGINDRAG`). Attach `CheckedList` after the hooks are added, and watch the mouse on the list itself (`checked_list.h`, `view/info_lines_popup.cpp`).
+- foobar2000's dark mode hooks swap a dialog's Windows list view for foobar2000's own list, which reports no drag (`LVN_BEGINDRAG`). Attach `CheckedList` after the hooks are added (`checked_list.h`).
+- A list whose rows are dragged into a new order can be libPPUI's own list control instead (`CListControlOwnerDataCells`, made with `CreateInDialog` before the hooks are added): it drags, draws the drop line and themes itself (`preferences/groups_page.cpp`). It can also grey one cell and refuse a check box change before it is made.
+- `CanvasPane` and `ui_kit` draw windows the component paints itself, such as the preset editor. The dark mode hooks do not reach what they draw, so the owner picks the palette (`MakeUiPalette`) from the hooks' state. `UiFonts` owns its fonts and cannot be copied: a drawing lambda that captured it by value deleted the fonts when it went, and every text then fell back to the bold system font. Capture it by reference (`[=, &fonts]`). `small` is a macro in the Windows headers (`#define small char`), so no member may be called that.
+- `ui_spacing.h` names the spacing those windows share (`fonts.Px(spacing::kRadius)`). Two places that use different numbers for the same idea have two names on purpose; merging them moves pixels.

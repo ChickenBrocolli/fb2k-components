@@ -212,7 +212,7 @@ struct Factories {
 		if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dwrite.p)))) return;
 		dwrite2 = dwrite;
 		if (FAILED(dwrite->GetGdiInterop(&gdiInterop.p))) return;
-		// GDI's own rendering, with the system's ClearType settings, so the text looks as it did before.
+		// GDI's own rendering, with the system's ClearType settings, so the text looks as GDI draws it.
 		CComPtr<IDWriteRenderingParams> system;
 		if (FAILED(dwrite->CreateRenderingParams(&system.p))) return;
 		if (FAILED(dwrite->CreateCustomRenderingParams(system->GetGamma(), system->GetEnhancedContrast(), system->GetClearTypeLevel(),
@@ -237,6 +237,9 @@ class GdiTextRenderer : public IDWriteTextRenderer {
 public:
 	GdiTextRenderer(IDWriteBitmapRenderTarget* target, IDWriteRenderingParams* params, COLORREF color)
 		: m_target(target), m_params(params), m_color(color) {}
+
+	// The pixels of the bitmap the glyphs were drawn on, ClearType's fringes included, as the render target reports them.
+	const CRect& Inked() const { return m_inked; }
 
 	HRESULT STDMETHODCALLTYPE QueryInterface(const IID& riid, void** object) noexcept override {
 		if (riid == __uuidof(IDWriteTextRenderer) || riid == __uuidof(IDWritePixelSnapping) || riid == __uuidof(IUnknown)) {
@@ -275,7 +278,7 @@ public:
 			const HRESULT hr = factory2->TranslateColorGlyphRun(originX, originY, glyphRun, description, measuringMode, &transform, 0, &layers.p);
 			if (FAILED(hr) && hr != DWRITE_E_NOCOLOR) return hr;
 		}
-		if (!layers) return m_target->DrawGlyphRun(originX, originY, measuringMode, glyphRun, m_params, m_color);
+		if (!layers) return DrawRun(originX, originY, measuringMode, glyphRun, m_color);
 
 		for (;;) {
 			BOOL hasRun = FALSE;
@@ -285,7 +288,7 @@ public:
 			if (FAILED(layers->GetCurrentRun(&layer))) return E_FAIL;
 			// Palette index 0xFFFF means the layer takes the text colour.
 			const COLORREF color = layer->paletteIndex == 0xFFFF ? m_color : ToColorRef(layer->runColor);
-			const HRESULT hr = m_target->DrawGlyphRun(layer->baselineOriginX, layer->baselineOriginY, measuringMode, &layer->glyphRun, m_params, color);
+			const HRESULT hr = DrawRun(layer->baselineOriginX, layer->baselineOriginY, measuringMode, &layer->glyphRun, color);
 			if (FAILED(hr)) return hr;
 		}
 	}
@@ -300,10 +303,18 @@ public:
 	}
 
 private:
+	HRESULT DrawRun(FLOAT originX, FLOAT originY, DWRITE_MEASURING_MODE measuringMode, const DWRITE_GLYPH_RUN* glyphRun, COLORREF color) {
+		CRect inked;
+		const HRESULT hr = m_target->DrawGlyphRun(originX, originY, measuringMode, glyphRun, m_params, color, inked);
+		if (SUCCEEDED(hr) && !inked.IsRectEmpty()) m_inked.UnionRect(m_inked, inked);
+		return hr;
+	}
+
 	std::atomic<ULONG> m_refCount{ 1 };
 	IDWriteBitmapRenderTarget* m_target;
 	IDWriteRenderingParams* m_params;
 	COLORREF m_color;
+	CRect m_inked;
 };
 
 // LOGFONTs compared byte for byte, so each font selected into the DC maps to one text format.
@@ -472,7 +483,7 @@ struct TextPainter::DirectWrite {
 		if (const CachedLayout* cached = layouts.Find(key)) return cached;
 
 		CachedLayout made;
-		// GDI-compatible metrics keep text widths whole pixels, as GDI measured them, so columns and rules line up as before.
+		// GDI-compatible metrics keep text widths whole pixels, as GDI measures them, so columns and rules line up.
 		const float maxWidth = width == kMeasuringWidth ? 100000.0f : static_cast<float>(width);
 		if (FAILED(Factories::Get().dwrite->CreateGdiCompatibleTextLayout(text.data(), static_cast<UINT32>(text.size()), format.format,
 			maxWidth, 10000.0f, 1.0f, nullptr, FALSE, &made.layout.p))) return nullptr;
@@ -513,28 +524,27 @@ struct TextPainter::DirectWrite {
 		if (!line) return false;
 
 		// The font's text cell is centred top to bottom on a whole pixel, as GDI's DT_VCENTER does, and the line's
-		// baseline is put on the cell's. A line with Korean, Latin or emoji takes glyphs from other fonts and is
-		// taller or shorter than the font's own cell; centred by its own height, such texts sat a pixel apart from
-		// their neighbours, as the column titles showed.
+		// baseline is put on the cell's. A line that takes glyphs from other fonts (Korean, emoji) is taller or shorter
+		// than the font's own cell; centred by its own height, it would sit a pixel off its neighbours.
 		const int cellTop = rect.top + (rect.Height() - (format->ascent + format->descent)) / 2;
 		const int lineTop = cellTop + format->ascent - static_cast<int>(std::lround(line->baseline));
 
-		// Only the pixels the text covers are copied to the bitmap and back: the text's own box with a little room
-		// for glyphs that reach past it, within the rectangle and the part of the DC that can be seen.
-		CRect box(rect.left + static_cast<int>(std::floor(line->metrics.left)) - 2, rect.top,
-			rect.left + static_cast<int>(std::ceil(line->metrics.left + line->metrics.width)) + 2, rect.bottom);
+		// The text is drawn over a copy of what is already there, so ClearType blends with the real background: the part of
+		// the rectangle that can be seen goes to the bitmap, and only the pixels the glyphs were drawn on come back.
+		CRect box;
 		CRect clip;
 		if (dc.GetClipBox(clip) == ERROR) return false;
-		if (!box.IntersectRect(box, rect) || !box.IntersectRect(box, clip)) return true;
+		if (!box.IntersectRect(rect, clip)) return true;
 		if (!EnsureTarget(dc, box.Width(), box.Height())) return false;
 
-		// The text is drawn over a copy of what is already there, so ClearType blends with the real background.
 		const HDC memory = target->GetMemoryDC();
 		if (!BitBlt(memory, 0, 0, box.Width(), box.Height(), dc, box.left, box.top, SRCCOPY)) return false;
-		CComPtr<IDWriteTextRenderer> renderer;
+		CComPtr<GdiTextRenderer> renderer;
 		renderer.Attach(new GdiTextRenderer(target, Factories::Get().gdiStyle, dc.GetTextColor()));
 		if (FAILED(line->layout->Draw(nullptr, renderer, static_cast<float>(rect.left - box.left), static_cast<float>(lineTop - box.top)))) return false;
-		return BitBlt(dc, box.left, box.top, box.Width(), box.Height(), memory, 0, 0, SRCCOPY) != FALSE;
+		CRect inked;
+		if (!inked.IntersectRect(renderer->Inked(), CRect(0, 0, box.Width(), box.Height()))) return true;
+		return BitBlt(dc, box.left + inked.left, box.top + inked.top, inked.Width(), inked.Height(), memory, inked.left, inked.top, SRCCOPY) != FALSE;
 	}
 
 	// Nothing when the text cannot be measured here, so the caller measures with GDI instead.

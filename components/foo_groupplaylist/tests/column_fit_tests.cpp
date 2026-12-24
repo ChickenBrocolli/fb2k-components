@@ -146,7 +146,6 @@ void WithoutGoingPastTheWallTheEdgeStopsThere() {
 	CHECK(PushDivider(kShelf, kShelfFits, kShelfFixed, 1, 5000, feel) == std::vector<int>({ 50, 760, 100, 40, 50 }));
 }
 
-// Going back passes the same catches and gives the widths back.
 void GoingBackPassesTheSameCatches() {
 	const PushFeel feel = DragFeel();
 	CHECK(PushDivider(kShelf, kShelfFits, kShelfFixed, 1, 55, feel) == std::vector<int>({ 50, 350, 100, 120, 380 }));
@@ -161,9 +160,64 @@ void TheCatchesWorkMovingLeftToo() {
 	CHECK(PushDivider(kShelf, kShelfFits, kShelfFixed, 2, -60, feel) == std::vector<int>({ 40, 300, 100, 180, 380 }));
 }
 
+// The others share the rest in their proportions.
+void ALockedColumnKeepsItsWidth() {
+	const std::vector<std::optional<int>> locked = { std::nullopt, std::nullopt, 100 };
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, locked, 800, 16) == std::vector<int>({ 100, 600, 100 }));
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, locked, 450, 16) == std::vector<int>({ 50, 300, 100 }));
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, locked, 800, 16) == std::vector<int>({ 100, 600, 100 }));
+}
+
+// From there on the columns run past the panel's edge.
+void TooNarrowTheOthersStopAtTheMinimum() {
+	const std::vector<std::optional<int>> locked = { std::nullopt, std::nullopt, 100 };
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, locked, 150, 16) == std::vector<int>({ 16, 34, 100 }));
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, locked, 100, 16) == std::vector<int>({ 16, 16, 100 }));
+}
+
+void WhenAllAreLockedTheRestStaysEmpty() {
+	CHECK(FitColumnWidths({ 1.f, 1.f }, { 80, 100 }, 500, 16) == std::vector<int>({ 80, 100 }));
+}
+
+void WithoutALockNothingChanges() {
+	const std::vector<std::optional<int>> none(3);
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, none, 200, 16) == std::vector<int>({ 25, 150, 25 }));
+	CHECK(FitColumnWidths({ 50.f, 300.f, 50.f }, none, 20, 16) == FitColumnWidths({ 50.f, 300.f, 50.f }, 20));
+}
+
+// The rating is locked: widening the title takes from the length instead.
+void ALockedColumnIsSkippedByAPushedEdge() {
+	const std::vector<bool> rating = { false, false, true, false, false };
+	CHECK(PushDivider(kShelf, kShelfFits, 1, 60, 16, rating) == std::vector<int>({ 50, 360, 150, 60, 380 }));
+	// Narrowing the title: the length takes what it gives.
+	CHECK(PushDivider(kShelf, kShelfFits, 1, -100, 16, rating) == std::vector<int>({ 50, 200, 150, 220, 380 }));
+	// The locked track column on the far side gives nothing.
+	const std::vector<bool> track = { true, false, false, false, false };
+	CHECK(PushDivider(kShelf, kShelfFits, 2, -100, 16, track) == std::vector<int>({ 50, 300, 100, 170, 380 }));
+}
+
+void WhenNothingBeyondCanMoveTheEdgeStops() {
+	const std::vector<bool> right = { false, false, false, true, true };
+	CHECK(PushDivider(kShelf, kShelfFits, 2, 50, 16, right) == kShelf);
+	CHECK(PushDivider(kShelf, kShelfFits, 2, -50, 16, right) == kShelf);
+}
+
+void ALockedColumnMovesByItsOwnEdge() {
+	const std::vector<bool> rating = { false, false, true, false, false };
+	CHECK(PushDivider(kShelf, kShelfFits, 2, 30, 16, rating) == std::vector<int>({ 50, 300, 180, 90, 380 }));
+	CHECK(PushDivider(kShelf, kShelfFits, 2, -30, 16, rating) == std::vector<int>({ 50, 300, 120, 150, 380 }));
+}
+
 } // namespace
 
 void RunColumnFitTests() {
+	ALockedColumnKeepsItsWidth();
+	TooNarrowTheOthersStopAtTheMinimum();
+	WhenAllAreLockedTheRestStaysEmpty();
+	WithoutALockNothingChanges();
+	ALockedColumnIsSkippedByAPushedEdge();
+	WhenNothingBeyondCanMoveTheEdgeStops();
+	ALockedColumnMovesByItsOwnEdge();
 	TheEdgeCatchesWhenAColumnHasGivenAll();
 	PastTheWallOnlyTextColumnsAreCut();
 	WithoutGoingPastTheWallTheEdgeStopsThere();

@@ -10,65 +10,41 @@ DWORD HeaderFormat(ColumnAlignment alignment) {
 
 } // namespace
 
-void PlaylistView::ApplyCustomColumns(const std::vector<ColumnDef>& customDefs, const std::vector<std::pair<std::string, std::string>>& renames) {
-	SaveCustomColumnDefs(customDefs);
-	for (PlaylistView* view : LiveViews()) view->OnCustomColumnsChanged(renames);
+// The columns stored with the playlists, once however many panels there are: a second pass would find the new names, and
+// two columns that swapped names would swap back.
+void PlaylistView::RenamePlaylistColumns(const std::vector<std::pair<std::string, std::string>>& renames) {
+	if (renames.empty()) return;
+	auto playlists = playlist_manager_v5::get();
+	for (t_size playlist = 0; playlist < playlists->get_playlist_count(); ++playlist) {
+		std::optional<ColumnLayout> own = PlaylistColumns(playlist);
+		if (!own) continue;
+		RenameColumns(*own, renames);
+		SetPlaylistColumns(playlist, *own);
+	}
 }
 
+// What this panel shows and remembers; the playlists' own columns are RenamePlaylistColumns's.
 // A renamed column keeps its place in the layout. A deleted column leaves the layout.
 void PlaylistView::OnCustomColumnsChanged(const std::vector<std::pair<std::string, std::string>>& renames) {
 	ColumnLayout layout = CapturedLayout();
-	for (ColumnLayout::Column& column : layout.columns) {
-		for (const auto& rename : renames) {
-			if (column.name == rename.first) {
-				column.name = rename.second;
-				break;
-			}
-		}
-	}
+	RenameColumns(layout, renames);
 	m_columnDefs = SavedColumnDefs();
-	const auto renameIn = [&renames](ColumnLayout& other) {
-		for (ColumnLayout::Column& column : other.columns) {
-			for (const auto& rename : renames) {
-				if (column.name == rename.first) {
-					column.name = rename.second;
-					break;
-				}
-			}
-		}
-	};
-	// The base and the layout on entering the playlist get the same renames and lose the same deleted columns as the
+	// The default and the layout on entering the playlist get the same renames and lose the same deleted columns as the
 	// shown layout, so a change the user made before this, not yet stored with the playlist, still counts as a change.
-	if (m_baseLayout) {
-		renameIn(*m_baseLayout);
-		m_baseLayout = WithKnownColumns(*m_baseLayout);
+	if (std::optional<ColumnLayout>& defaults = m_defaultColumns.layout) {
+		RenameColumns(*defaults, renames);
+		defaults = WithKnownColumns(*defaults);
 	}
 	if (m_layoutOnEnter) {
-		renameIn(*m_layoutOnEnter);
+		RenameColumns(*m_layoutOnEnter, renames);
 		m_layoutOnEnter = WithKnownColumns(*m_layoutOnEnter);
 	}
 	// So do the columns kept for Ctrl+Z, or a renamed column would be dropped as unknown when they come back. A deleted
 	// column is dropped then (RestoreColumnState makes the columns again, as the set differs).
 	for (std::vector<ColumnState>* states : { &m_columnUndo, &m_columnRedo }) {
 		for (ColumnState& state : *states) {
-			renameIn(state.layout);
-			for (std::string& name : state.listNames) {
-				for (const auto& rename : renames) {
-					if (name == rename.first) {
-						name = rename.second;
-						break;
-					}
-				}
-			}
-		}
-	}
-	if (!renames.empty()) {
-		auto playlists = playlist_manager_v5::get();
-		for (t_size playlist = 0; playlist < playlists->get_playlist_count(); ++playlist) {
-			std::optional<ColumnLayout> own = PlaylistColumns(playlist);
-			if (!own) continue;
-			renameIn(*own);
-			SetPlaylistColumns(playlist, *own);
+			RenameColumns(state.layout, renames);
+			for (std::string& name : state.listNames) name = ColumnNameNow(name, renames);
 		}
 	}
 	SetColumnLayout(layout);
@@ -108,14 +84,17 @@ void PlaylistView::ToggleColumn(const std::string& name) {
 	if (shown != before.end()) {
 		// Folding: the column goes to nothing, then it is taken out.
 		std::vector<int> from;
+		std::vector<size_t> otherColumns;
 		std::vector<float> weights;
-		for (const auto& column : before) {
-			from.push_back(column.second);
-			if (column.first != name) weights.push_back(static_cast<float>(column.second));
+		for (size_t index = 0; index < before.size(); ++index) {
+			from.push_back(before[index].second);
+			if (before[index].first == name) continue;
+			otherColumns.push_back(onScreen[index]);
+			weights.push_back(static_cast<float>(before[index].second));
 		}
 		std::vector<int> to;
 		const int total = std::accumulate(from.begin(), from.end(), 0);
-		const std::vector<int> others = m_autoSizeColumns ? FitColumnWidths(weights, total) : std::vector<int>();
+		const std::vector<int> others = m_autoSizeColumns ? FitTrackWidths(otherColumns, weights, total) : std::vector<int>();
 		size_t other = 0;
 		for (const auto& column : before) {
 			if (column.first == name) to.push_back(0);
@@ -173,16 +152,9 @@ void PlaylistView::ApplyColumnToggle(const std::string& name) {
 	if (m_hWnd) RebuildColumns();
 }
 
-// The panel's own layout. With columns remembered per playlist that is the layout of playlists never changed, not
-// the one a playlist with its own columns shows now.
+// The panel's own layout, not the one a playlist with columns of its own shows now.
 ColumnLayout PlaylistView::GetColumnLayout() {
-	ColumnLayout layout = CapturedLayout();
-	if (m_baseLayout) {
-		const WidthAt96Dpi coverWidth = layout.coverWidth;
-		layout = *m_baseLayout;
-		layout.coverWidth = coverWidth;
-	}
-	return layout;
+	return m_defaultColumns.PanelLayout(CapturedLayout());
 }
 
 // The user reorders columns by dragging header titles, the cover and info columns too. The header control keeps
@@ -230,21 +202,21 @@ void PlaylistView::SetColumnLayout(const ColumnLayout& layout) {
 // While the columns fill the panel, their saved widths are the proportions, and the screen shows them
 // rounded to the panel's width. Reading them back on every resize would let the rounding pile up.
 void PlaylistView::CaptureColumnWidths() {
-	CaptureColumnWidths(!m_autoSizeColumns);
-}
-
-void PlaylistView::CaptureColumnWidths(bool readTrackWidths) {
 	if (!m_hWnd || GetColumnCount() != kFirstTrackColumn + m_layout.columns.size()) return;
 	m_layout.places = PlacesFromOrder(GetColumnOrderArray());
-	// Without groups the cover and info columns are hidden, and their widths are kept for when groups come back.
-	if (!m_ungrouped) {
-		m_layout.coverWidth = ColumnWidthAt96Dpi(kCoverColumn);
-		if (m_blockLineCount > 0) m_layout.infoWidth = ColumnWidthAt96Dpi(kInfoColumn);
-	}
-	if (readTrackWidths) SaveTrackColumnWeights();
+	// Without groups the info column is hidden, and its width is kept for when groups come back. The cover column's
+	// width is the album art's (CoverColumnWidthAt96Dpi).
+	if (ShowsGroups() && m_blockLineCount > 0) m_layout.infoWidth = ColumnWidthAt96Dpi(kInfoColumn);
+	if (!m_autoSizeColumns) SaveTrackColumnWeights();
+}
+
+// While the columns fill the panel, one without room for them keeps the saved widths (CanReadFittedWidths).
+bool PlaylistView::CanReadTrackWidths() const {
+	return !m_hWnd || !m_autoSizeColumns || CanReadFittedWidths(m_layout.columns.size(), TrackColumnRoom(), Scaled(kMinFitColumnWidth));
 }
 
 void PlaylistView::SaveTrackColumnWeights() {
+	if (!CanReadTrackWidths()) return;
 	for (size_t index = 0; index < m_layout.columns.size(); ++index) {
 		m_layout.columns[index].width = ColumnWidthAt96Dpi(kFirstTrackColumn + index);
 	}
@@ -252,10 +224,54 @@ void PlaylistView::SaveTrackColumnWeights() {
 
 void PlaylistView::SetAutoSizeColumns(bool on) {
 	if (on == m_autoSizeColumns) return;
-	// Either way the widths on screen are kept: as the proportions when it turns on, as they are when it turns off.
-	CaptureColumnWidths(true);
+	// Either way the widths on screen are kept: as the proportions when it turns on, as they are when it turns off. In a
+	// panel without room for the columns the saved widths are kept instead, and come on screen when it turns off.
+	KeepScreenWidthsOfPlaylists();
+	KeepScreenWidths();
+	const bool onScreen = CanReadTrackWidths();
+	const ColumnLayout kept = CapturedLayout();
 	m_autoSizeColumns = on;
-	FitTrackColumns();
+	if (on) FitTrackColumns();
+	else if (!onScreen) SetColumnLayout(kept);
+}
+
+// The columns take their widths on screen (WithScreenWidths) as their saved widths. That is no change of the user's: a
+// playlist that follows the panel's default columns goes on following them.
+void PlaylistView::KeepScreenWidths() {
+	const ColumnLayout before = CapturedLayout();
+	m_layout = WithScreenWidths(m_layout);
+	const ColumnLayout after = CapturedLayout();
+	const auto fitted = [this](const ColumnLayout& layout) { return WithScreenWidths(layout); };
+	TakeScreenWidths(m_defaultColumns.layout, before, after, fitted);
+	TakeScreenWidths(m_layoutOnEnter, before, after, fitted);
+}
+
+// The same for the columns the playlists remember, at the widths this panel shows them with.
+void PlaylistView::KeepScreenWidthsOfPlaylists() const {
+	if (!m_hWnd || !m_autoSizeColumns) return;
+	const t_size count = playlist_manager_v2::get()->get_playlist_count();
+	for (t_size playlist = 0; playlist < count; ++playlist) {
+		if (const std::optional<ColumnLayout> own = PlaylistColumns(playlist)) SetPlaylistColumns(playlist, WithScreenWidths(*own));
+	}
+}
+
+// The layout with the widths its track columns have when this panel shows it. A column with no definition now, which the
+// panel leaves out, keeps its saved width.
+ColumnLayout PlaylistView::WithScreenWidths(const ColumnLayout& layout) const {
+	if (!m_hWnd || !m_autoSizeColumns || GetColumnCount() < kFirstTrackColumn) return layout;
+	const ColumnLayout known = WithKnownColumns(layout);
+	std::vector<std::optional<int>> locked;
+	for (const ColumnLayout::Column& column : known.columns) locked.push_back(LockedWidth(column));
+	const int infoWidth = GetSubItemWidth(kInfoColumn) == 0 ? 0 : ScreenWidth(layout.infoWidth);
+	const int available = GetClientRectHook().Width() - static_cast<int>(GetSubItemWidth(kCoverColumn)) - infoWidth;
+	const ColumnLayout fitted = WithFittedWidths(known, locked, available, Scaled(kMinFitColumnWidth), m_dpi.cx);
+	ColumnLayout result = layout;
+	for (ColumnLayout::Column& column : result.columns) {
+		for (const ColumnLayout::Column& shown : fitted.columns) {
+			if (shown.name == column.name) column.width = shown.width;
+		}
+	}
+	return result;
 }
 
 std::vector<size_t> PlaylistView::TrackColumnsOnScreen() const {
@@ -266,15 +282,25 @@ std::vector<size_t> PlaylistView::TrackColumnsOnScreen() const {
 	return columns;
 }
 
+int PlaylistView::TrackColumnRoom() const {
+	return GetClientRectHook().Width() - static_cast<int>(GetSubItemWidth(kCoverColumn) + GetSubItemWidth(kInfoColumn));
+}
+
 // The space beside the cover and info columns goes to the track columns in proportion to their saved widths.
 // A panel narrower than the cover and info columns leaves the track columns no width until it is widened again.
 // Returns whether a width changed. Without updateView the caller updates the view.
 bool PlaylistView::FitTrackColumns(bool updateView) {
 	if (!m_autoSizeColumns || !m_hWnd || m_layout.columns.empty() || GetColumnCount() != kFirstTrackColumn + m_layout.columns.size()) return false;
-	const int available = GetClientRectHook().Width() - static_cast<int>(GetSubItemWidth(kCoverColumn) + GetSubItemWidth(kInfoColumn));
+	std::vector<size_t> columns;
 	std::vector<float> weights;
-	for (const ColumnLayout::Column& column : m_layout.columns) weights.push_back(column.width.value);
-	const std::vector<int> widths = FitColumnWidths(weights, available);
+	for (size_t index = 0; index < m_layout.columns.size(); ++index) {
+		columns.push_back(kFirstTrackColumn + index);
+		weights.push_back(m_layout.columns[index].width.value);
+		// A saved width too narrow for whole stars or a whole heart is raised for good.
+		const int whole = FixedContentWidth(kFirstTrackColumn + index);
+		if (ScreenWidth(m_layout.columns[index].width) < whole) m_layout.columns[index].width = { whole * 96.f / static_cast<float>(m_dpi.cx) };
+	}
+	const std::vector<int> widths = FitTrackWidths(columns, weights, TrackColumnRoom());
 	bool changed = false;
 	{
 		pfc::vartoggle_t<bool> fitting(m_fittingColumns, true);
@@ -297,8 +323,8 @@ void PlaylistView::RebuildColumns() {
 	m_listColumns.clear();
 	auto compiler = titleformat_compiler::get();
 
-	AddColumnF("", m_ungrouped ? 0.f : m_layout.coverWidth.value, HDF_LEFT, false);
-	AddColumnF("", !m_ungrouped && m_blockLineCount > 0 ? m_layout.infoWidth.value : 0.f, HDF_LEFT, false);
+	AddColumnF("", ShowsCovers() ? CoverColumnWidthAt96Dpi().value : 0.f, HDF_LEFT, false);
+	AddColumnF("", ShowsGroups() && m_blockLineCount > 0 ? m_layout.infoWidth.value : 0.f, HDF_LEFT, false);
 	m_listColumns.resize(kFirstTrackColumn);
 	for (const ColumnLayout::Column& column : m_layout.columns) {
 		const ColumnDef* def = FindColumnDef(column.name);
@@ -310,7 +336,7 @@ void PlaylistView::RebuildColumns() {
 		} else if (def->kind == ColumnKind::Like) {
 			compiler->compile_safe(listColumn.script, LikeReadPattern(GetLikeStorage()));
 		} else if (def->kind == ColumnKind::Duration) {
-			// On the playing track the original shows the time played, or the time left after a click.
+			// The playing track shows the time played, or the time left after a click (OnDurationButtonDown).
 			compiler->compile_safe(listColumn.script, "$if(%isplaying%,%playback_time% / %length%,%length%)");
 			compiler->compile_safe(listColumn.countdownScript, "$if(%isplaying%,-%playback_time_remaining% / %length%,%length%)");
 		} else {
@@ -344,22 +370,19 @@ void PlaylistView::SetPlaylistColumns(t_size playlist, const ColumnLayout& layou
 	playlist_manager_v2::get()->playlist_set_property(playlist, guid_playlist_columns, data);
 }
 
-// Columns per playlist (ViewSettings::columnsPerPlaylist). The panel's layout is the base, which playlists never
-// changed show. A playlist that remembers its own columns shows them. What the user changes while a playlist is
-// shown belongs to that playlist alone, and is stored with it when the panel leaves it (LeavePlaylistColumns).
+// Columns per playlist (ViewSettings::columnsPerPlaylist): shows the playlist's own columns, or the panel's default
+// (DefaultColumns) for a playlist without any. What the user changes from here on belongs to that playlist alone, and is
+// stored with it when the panel leaves it (LeavePlaylistColumns).
 void PlaylistView::EnterPlaylistColumns() {
 	m_layoutOnEnter.reset();
 	if (!m_settings.columnsPerPlaylist || !m_hWnd) return;
 	auto playlists = playlist_manager_v5::get();
 	const t_size playlist = playlists->get_active_playlist();
 	if (playlist == pfc_infinite) return;
-	if (!m_baseLayout) m_baseLayout = CapturedLayout();
+	m_defaultColumns.TurnOn(CapturedLayout());
 	const std::optional<ColumnLayout> own = PlaylistColumns(playlist);
-	ColumnLayout wanted = own ? *own : *m_baseLayout;
-	// The cover column is as wide as the album art, a setting of all panels, so it does not go with a playlist.
-	const ColumnLayout shown = CapturedLayout();
-	wanted.coverWidth = shown.coverWidth;
-	if (!SameColumnLayout(shown, wanted)) SetColumnLayout(wanted);
+	const ColumnLayout wanted = own ? *own : *m_defaultColumns.layout;
+	if (!SameColumnLayout(CapturedLayout(), wanted)) SetColumnLayout(wanted);
 	m_columnsPlaylist = playlists->playlist_get_guid(playlist);
 	m_layoutOnEnter = CapturedLayout();
 }
@@ -369,22 +392,57 @@ void PlaylistView::EnterPlaylistColumns() {
 void PlaylistView::LeavePlaylistColumns() {
 	const std::optional<ColumnLayout> entered = std::exchange(m_layoutOnEnter, std::nullopt);
 	if (!entered || !m_hWnd) return;
-	ColumnLayout now = CapturedLayout();
-	now.coverWidth = entered->coverWidth;
+	const ColumnLayout now = CapturedLayout();
 	if (SameColumnLayout(now, *entered)) return;
 	const t_size playlist = playlist_manager_v5::get()->find_playlist_by_guid(m_columnsPlaylist);
 	if (playlist != pfc_infinite) SetPlaylistColumns(playlist, now);
 }
 
-// The setting turned on: the shown layout becomes the base. Turned off: a pending change is stored, and the panel
-// goes on with the columns it shows.
-void PlaylistView::SyncColumnsPerPlaylist() {
-	if (m_settings.columnsPerPlaylist == m_layoutOnEnter.has_value()) return;
-	if (m_settings.columnsPerPlaylist) {
-		m_baseLayout.reset();
-		EnterPlaylistColumns();
-	} else {
-		LeavePlaylistColumns();
-		m_baseLayout.reset();
-	}
+// After the panel took its settings, which may not be the saved ones. The setting turned on: the shown layout becomes the
+// default, unless the panel still keeps one. Turned off: a pending change is stored, and the panel goes on with the
+// columns it shows. They become its own when that is saved (DefaultColumns).
+void PlaylistView::SyncColumnsPerPlaylist(bool savedOn) {
+	const bool on = m_settings.columnsPerPlaylist;
+	if (!on) LeavePlaylistColumns();
+	const std::optional<ColumnLayout> back = m_defaultColumns.TakeSetting(on, savedOn);
+	if (back && !SameColumnLayout(CapturedLayout(), *back)) SetColumnLayout(*back);
+	if (on && !m_layoutOnEnter) EnterPlaylistColumns();
+}
+
+// Stored with the playlist, or changed since the panel came to it and to be stored when it leaves.
+bool PlaylistView::HasOwnColumns() {
+	if (!m_layoutOnEnter) return false;
+	const t_size playlist = playlist_manager_v5::get()->find_playlist_by_guid(m_columnsPlaylist);
+	if (playlist != pfc_infinite && playlist_manager_v2::get()->playlist_have_property(playlist, guid_playlist_columns)) return true;
+	return !SameColumnLayout(CapturedLayout(), *m_layoutOnEnter);
+}
+
+bool PlaylistView::ShowsDefaultColumns() {
+	return !m_layoutOnEnter || !m_defaultColumns.layout || SameColumnLayout(CapturedLayout(), *m_defaultColumns.layout);
+}
+
+void PlaylistView::UseDefaultColumns() {
+	if (!m_layoutOnEnter || !m_defaultColumns.layout) return;
+	ForgetPlaylistColumns();
+	for (PlaylistView* view : LiveViews()) view->ShowDefaultColumns();
+}
+
+// The playlist's own columns are gone, so every panel shows its own default. A panel left as it was would go on showing
+// the old ones, and could store them again as it leaves the playlist.
+void PlaylistView::ShowDefaultColumns() {
+	if (!m_layoutOnEnter || !m_defaultColumns.layout) return;
+	if (!SameColumnLayout(CapturedLayout(), *m_defaultColumns.layout)) SetColumnLayout(*m_defaultColumns.layout);
+	m_layoutOnEnter = CapturedLayout();
+}
+
+void PlaylistView::SetColumnsAsDefault() {
+	if (!m_layoutOnEnter) return;
+	m_defaultColumns.layout = CapturedLayout();
+	ForgetPlaylistColumns();
+	for (PlaylistView* view : LiveViews()) view->ShowDefaultColumns();
+}
+
+void PlaylistView::ForgetPlaylistColumns() {
+	const t_size playlist = playlist_manager_v5::get()->find_playlist_by_guid(m_columnsPlaylist);
+	if (playlist != pfc_infinite) playlist_manager_v2::get()->playlist_remove_property(playlist, guid_playlist_columns);
 }

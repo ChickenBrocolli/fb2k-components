@@ -30,14 +30,14 @@ void AColumnListSurvivesSerializeAndParse() {
 
 void AColumnLayoutSurvivesSerializeAndParse() {
 	ColumnLayout layout;
-	layout.coverWidth = { 150.5f };
 	layout.infoWidth = { 0 };
 	layout.columns = { { "Track", 50 }, { "Title / track artist", 300.25f }, { "Duration", 70 } };
 	layout.places = { 2, 0 };
 	const std::optional<ColumnLayout> parsed = ParseColumnLayout(SerializeColumnLayout(layout));
 	CHECK(parsed.has_value());
 	if (!parsed) return;
-	CHECK(parsed->coverWidth.value == 150.5f);
+	// The cover column follows the cover size, so no width of its own is saved: 0, which older versions read as none.
+	CHECK(SerializeColumnLayout(layout).rfind("layout\t0\t", 0) == 0);
 	// A zero width is not a width: the default stays.
 	CHECK(parsed->infoWidth == ColumnLayout{}.infoWidth);
 	CHECK(parsed->columns.size() == 3);
@@ -46,6 +46,9 @@ void AColumnLayoutSurvivesSerializeAndParse() {
 	CHECK(parsed->places.cover == 2 && parsed->places.info == 0);
 	CHECK(!ParseColumnLayout("").has_value());
 	CHECK(!ParseColumnLayout("Track\t50\n").has_value());
+	// A layout an older version saved with a cover width reads the same.
+	const std::optional<ColumnLayout> old = ParseColumnLayout("layout\t150.5\t0\t2\t0\nTrack\t50\nTitle / track artist\t300.25\nDuration\t70\n");
+	CHECK(old && SameColumnLayout(*old, *parsed));
 }
 
 void AnUntouchedLayoutComparesEqual() {
@@ -76,6 +79,30 @@ void ATabOrLineBreakInsideAFieldBecomesASpace() {
 	CHECK(parsed[0].pattern == "a b");
 }
 
+// A name typed with a tab goes through FieldText first, so the saved column and the layouts that show it have one name.
+void ANameWithATabStaysOneName() {
+	const std::string name = FieldText("Two\twords");
+	const std::vector<ColumnDef> parsed = ParseColumnDefs(SerializeColumnDefs({ { name, "a", ColumnAlignment::Left, 50 } }));
+	CHECK(parsed.size() == 1 && parsed[0].name == name);
+	CHECK(FieldText("a\r\nb\t") == "a  b ");
+	CHECK(FieldText("") == "");
+}
+
+// Each name changes once: columns swap names, and one takes the name another leaves.
+void RenamedColumnsKeepTheirPlaces() {
+	ColumnLayout layout;
+	layout.columns = { { "A", { 10 } }, { "B", { 20 } }, { "C", { 30 } }, { "D", { 40 } } };
+	const std::vector<std::pair<std::string, std::string>> renames = { { "A", "B" }, { "B", "A" }, { "C", "New" } };
+	ColumnLayout wanted = layout;
+	wanted.columns[0].name = "B";
+	wanted.columns[1].name = "A";
+	wanted.columns[2].name = "New";
+	RenameColumns(layout, renames);
+	CHECK(SameColumnLayout(layout, wanted));
+	CHECK(ColumnNameNow("D", renames) == "D");
+	CHECK(ColumnNameNow("a", renames) == "a");
+}
+
 void AMalformedLineIsSkippedAndTheRestIsKept() {
 	const std::vector<ColumnDef> parsed = ParseColumnDefs("broken line\n\t%title%\t0\t50\nGood\t%title%\t2\t60\n");
 	CHECK(parsed.size() == 1);
@@ -103,7 +130,7 @@ void TheShowInMenuFlagSurvivesARoundTrip() {
 	CHECK(!parsed[1].showInMenu);
 }
 
-// Lists saved before the flag existed have four fields per column.
+// Older lists have four fields per column, without the flag.
 void AnOldColumnLineIsShownInTheMenu() {
 	const std::vector<ColumnDef> parsed = ParseColumnDefs("Gain\t%replaygain_track_gain%\t1\t75\n");
 	CHECK(parsed.size() == 1);
@@ -344,6 +371,8 @@ void RunColumnDefTests() {
 	ColumnsWithoutAClashStayAsTheyAre();
 	RenamingClashesASecondTimeChangesNothing();
 	AnEditedBuiltInColumnSurvivesSavingAndLoading();
+	ANameWithATabStaysOneName();
+	RenamedColumnsKeepTheirPlaces();
 	OnlyChangedBuiltInColumnsAreKept();
 	EditsReachTheirColumnOnly();
 	AGivenNameAloneCountsAsAnEdit();

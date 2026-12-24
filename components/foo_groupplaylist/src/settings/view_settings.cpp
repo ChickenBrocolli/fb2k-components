@@ -65,7 +65,7 @@ std::vector<StoredSetting> MakeStoredSettings() {
 			auto cfg = std::make_shared<cfg_struct_t<LOGFONTW>>(guid, kDefaults.*member);
 			stored.push_back({ [cfg, member](ViewSettings& v) { v.*member = cfg->get(); }, [cfg, member](const ViewSettings& v) { *cfg = v.*member; } });
 		} else if constexpr (std::is_same_v<F, OwnColorField>) {
-			// Until saved once, UsesOwnTextColor keeps a colour picked before 0.9.2.
+			// Until saved once, UsesOwnTextColor decides from the colour.
 			auto cfg = std::make_shared<cfg_int>(guid, kNeverSaved);
 			const auto color = field.color;
 			stored.push_back({ [=](ViewSettings& v) { v.*member = UsesOwnTextColor(static_cast<int>(cfg->get()), v.*color); },
@@ -82,9 +82,7 @@ std::vector<StoredSetting> MakeStoredSettings() {
 
 const std::vector<StoredSetting> g_storedSettings = MakeStoredSettings();
 
-// Settings kept apart from ViewSettings. SettingGuid(17) was the scroll style of the test menu, which is gone,
-// 27 a switch of a 0.9.2 build that was never released, and 39 the stub image switch of 0.11.x: they stay unused,
-// so their saved values are not read as another type.
+// Settings kept apart from ViewSettings. The numbers never to use again are listed at VisitViewSettings.
 cfg_bool cfg_durationCountsDown(SettingGuid(15), false);
 const smooth_scroll::InertiaParams kDefaultInertia;
 cfg_float cfg_inertiaTau(SettingGuid(18), kDefaultInertia.tauMs);

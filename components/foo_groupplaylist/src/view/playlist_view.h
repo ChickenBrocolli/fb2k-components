@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -10,14 +11,26 @@
 
 #include "columns/column_def.h"
 #include "columns/column_drag.h"
+#include "columns/playlist_columns.h"
 #include "view/cover_cache.h"
+#include "view/header_line.h"
+#include "view/header_line_fonts.h"
+#include "view/panel_drop.h"
+#include "view/panel_parts.h"
+#include "view/pinned_scroll.h"
 #include "common/effects.h"
+#include "controls/foreground_watch.h"
+#include "groups/cover_line_looks.h"
 #include "groups/group_model.h"
 #include "groups/group_preset.h"
+#include "groups/group_keys.h"
 #include "columns/header_sort.h"
+#include "groups/cover_lines.h"
+#include "groups/group_values.h"
 #include "groups/info_lines.h"
+#include "groups/preset_draft.h"
 #include "ratings/rating_cell.h"
-#include "ratings/rating_store.h"
+#include "scrolling/drop_scroll.h"
 #include "scrolling/smooth_scroll.h"
 #include "text/text_painter.h"
 #include "settings/view_settings.h"
@@ -40,55 +53,49 @@ public:
 	const std::vector<GroupPreset>& Presets() const { return m_presets; }
 	size_t ActivePreset() const { return m_activePreset; }
 	void SelectPreset(size_t index);
-	// Selects a preset the user picked, and remembers it for the active playlist when that setting is on.
-	// When the playlist is in the order of a column header click, it is sorted by the preset again.
+	// What a panel shows a playlist with: a preset, or None.
+	struct Grouping {
+		size_t preset = 0;
+		bool ungrouped = false;
+	};
+	// The panel's default, shown by every playlist that has no preset of its own (ApplyPlaylistPreset). The panel saves
+	// it. Only the panel's saved settings and the Groups page's "Set as default" change it, or a pick in the Groups menu
+	// while playlists keep no preset of their own.
+	const Grouping& DefaultGrouping() const { return m_default; }
+	// The default as the panel's saved settings give it. A name no preset has leaves the default.
+	void SetDefaultPreset(const char* name);
+	void SetDefaultUngrouped();
+	// Shows a preset the user picked, and remembers it for the active playlist when that setting is on; without it the
+	// preset is the panel's default. When the playlist is in the order of a column header click, it is sorted by the
+	// preset again.
 	void ChoosePreset(size_t index);
+	// "Default (name)" in the Groups menu: the active playlist forgets what was picked for it and shows the default.
+	void ChooseDefault();
+	// Whether the active playlist shows the default: it has no preset of its own, or playlists keep none.
+	bool FollowsDefault() const;
+	// Whether the panel shows groups: a preset rather than "None".
+	bool ShowsGroups() const;
+	// Whether cover pictures show: there are groups, and the preset does not show the cover text alone. Without them
+	// the cover column has no width, no cover is read, and a block is as tall as its text.
+	bool ShowsCovers() const;
 	// "None" in the Groups menu: a plain track list with no group headers, covers or labels.
 	// The active preset is kept, so choosing it again brings the groups back as they were.
-	bool IsUngrouped() const { return m_ungrouped; }
 	void SetUngrouped();
 	// SetUngrouped for a choice of the user, remembered for the active playlist like ChoosePreset.
 	void ChooseUngrouped();
-	// The cover block under a point in client coordinates, if the point is on a cover's picture.
-	std::optional<size_t> CoverBlockAt(CPoint clientPoint) const;
-	// The cover block whose part of the cover column is under a point in client coordinates, picture or not.
-	std::optional<size_t> CoverColumnBlockAt(CPoint clientPoint) const;
-	// The cover block whose info lines are under a point in client coordinates.
-	std::optional<size_t> InfoBlockAt(CPoint clientPoint) const;
-	// The text an info line entry (info_lines.h) gives for a cover block, for the info popup. Empty when it gives none.
-	std::string InfoValue(size_t block, const std::string& entry) const;
-	// Saves the info lines picked for a preset, or with none given drops its choice, and updates every panel.
-	static void SetPresetInfoLines(const std::string& presetName, const std::optional<std::vector<std::string>>& lines);
-	// Saves the info lines picked for every preset and updates every panel.
-	static void ApplyInfoLineChoices(const PresetLists& choices);
-	// The label level under a point whose line can show its section's tracks and length, when label lines show them.
-	std::optional<size_t> LabelSummaryLevelAt(CPoint clientPoint) const;
-	bool IsLabelSummaryShown(size_t level) const;
-	// Shows or hides the tracks and length on that label level's lines, for the active preset, in every panel.
-	void ToggleLabelSummary(size_t level);
-	static void ApplyHiddenLabelSummaries(const PresetLists& lists);
+	// What lies under a point in client coordinates (panel_parts.h). Every handler that asks this goes through here.
+	PanelPart PartAt(CPoint clientPoint) const;
+	PartLayout LayoutAt(CPoint clientPoint) const;
+	// The cover block of the part's row. SIZE_MAX for a header or nothing.
+	size_t BlockOf(const PanelPart& part) const;
 	void ReloadCover(size_t block);
 	void ReloadAllCovers();
 	void OpenCoverFolder(size_t block);
 	void SortByActivePreset();
-	// Keeps the current preset and returns false when no preset has this name.
-	bool SelectPresetByName(const char* name);
-	// Saves where ratings are kept and makes every panel read them from there.
-	static void ApplyRatingStorage(RatingStorage ratings, LikeStorage likes);
-	// Saves the look set on the Preferences page and redraws every panel with it.
-	static void ApplyViewSettings(const ViewSettings& settings);
-	// Redraws every panel with these settings without saving them, so the Scrolling page can show a change at once.
-	// ApplyViewSettings, or this with LoadViewSettings(), puts the saved ones back.
-	static void ShowViewSettings(const ViewSettings& settings, PreviewChange change = PreviewChange::Any);
-	// Saves a new cover size and shows it in every panel.
-	static void ApplyCoverSize(int size);
 	// The playlist font of the host. The panel uses it unless the Preferences page sets another font.
 	void SetHostFont(HFONT font);
-	// Saves the shared presets and updates every panel. renames pairs an old name with its new name.
-	static void ApplyGroupPresets(const std::vector<GroupPreset>& presets, const std::vector<std::pair<std::string, std::string>>& renames);
-	// Gives a playlist the preset its panels show it with, as if it had been picked from the Groups menu there.
-	// It counts only while "Remember a preset per playlist" is on; without a preset of that name the panel's stays.
-	static void SetPlaylistPreset(t_size playlist, const std::string& name);
+	// The preset the panel shows, when it is saved. None for "None".
+	std::optional<size_t> ShownPresetIndex() const;
 
 	const std::vector<ColumnDef>& ColumnDefs() const { return m_columnDefs; }
 	bool IsColumnShown(const std::string& name) const;
@@ -97,15 +104,53 @@ public:
 	ColumnLayout GetColumnLayout();
 	void SetColumnLayout(const ColumnLayout& layout);
 	ColumnLayout WithKnownColumns(ColumnLayout layout) const;
+	// Columns per playlist (ViewSettings::columnsPerPlaylist). Whether the active playlist has columns of its own,
+	// and whether it shows the panel's, which every playlist without columns of its own shows. While the setting is off
+	// no playlist has its own, and the panel's are shown.
+	bool HasOwnColumns();
+	bool ShowsDefaultColumns();
+	// "Use default columns": the active playlist forgets its own columns and shows the panel's.
+	void UseDefaultColumns();
+	// "Set current as default": the columns shown become the panel's, and the active playlist follows them.
+	void SetColumnsAsDefault();
 	// "Auto-size columns": the track columns fill the panel beside the cover and info columns,
-	// in the proportions of their saved widths. On for a new panel; a panel saved before it existed keeps it off.
+	// in the proportions of their saved widths.
 	bool IsAutoSizeColumns() const { return m_autoSizeColumns; }
 	void SetAutoSizeColumns(bool on);
-	// Saves the shared custom columns and updates every panel. renames pairs an old name with its new name.
-	static void ApplyCustomColumns(const std::vector<ColumnDef>& customDefs, const std::vector<std::pair<std::string, std::string>>& renames);
+	// "Keep width" of the header menu, for the track column (a list column) whose title is at the point.
+	std::optional<size_t> TrackColumnAt(CPoint screenPoint);
+	bool IsWidthLocked(size_t column) const;
+	bool IsAlwaysWidthLocked(size_t column) const { return IsRatingColumn(column) || IsLikeColumn(column); }
+	void LockColumnWidth(size_t column, bool lock);
+
+	// What panels.cpp tells each panel as something they share changes.
+	void OnCustomColumnsChanged(const std::vector<std::pair<std::string, std::string>>& renames);
+	static void RenamePlaylistColumns(const std::vector<std::pair<std::string, std::string>>& renames);
+	void OnGroupPresetsChanged(const std::vector<std::pair<std::string, std::string>>& renames);
+	// Takes the Groups page's choice for the active playlist, and shows it when the panel looks different with it.
+	void ShowPageChoice();
+	void TakeViewSettings(const ViewSettings& settings, PreviewChange change, bool columnsPerPlaylistSaved);
+	// Builds the columns anew at the widths and places the user dragged them to.
+	void RebuildShownColumns();
+	// The fonts the panel draws tracks and group headers with. False when it has none yet.
+	bool ReadFonts(LOGFONTW& track, LOGFONTW& header) const;
 
 	BEGIN_MSG_MAP_EX(PlaylistView)
 		MSG_WM_DESTROY(OnDestroy)
+		MESSAGE_HANDLER(WM_LBUTTONDOWN, OnPressStopsWheel)
+		MESSAGE_HANDLER(WM_RBUTTONDOWN, OnPressStopsWheel)
+		MESSAGE_HANDLER(WM_MBUTTONDOWN, OnPressStopsWheel)
+		// Before the handlers that may take a message: this one sees every message and passes each on.
+		MESSAGE_HANDLER(WM_MOUSEMOVE, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_MOUSEHOVER, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_MOUSELEAVE, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_LBUTTONDOWN, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_RBUTTONDOWN, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_MBUTTONDOWN, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_MOUSEWHEEL, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_MOUSEHWHEEL, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_CONTEXTMENU, OnCoverLineMouse)
+		MESSAGE_HANDLER(WM_TIMER, OnCoverLineFlowTimer)
 		MESSAGE_HANDLER(WM_SETFOCUS, OnFocusChange)
 		MESSAGE_HANDLER(WM_KILLFOCUS, OnFocusChange)
 		MESSAGE_HANDLER(WM_KEYDOWN, OnShortcutKey)
@@ -121,6 +166,9 @@ public:
 		MESSAGE_HANDLER(WM_LBUTTONUP, OnLabelButtonUp)
 		MESSAGE_HANDLER(kSelectSectionMessage, OnSelectPressedSection)
 		MESSAGE_HANDLER(kCoverLoadsMessage, OnCoverLoadsFinished)
+		MESSAGE_HANDLER(kTagsChangedMessage, OnTagsChanged)
+		MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseOnlyInPaint)
+		MESSAGE_HANDLER(WM_PAINT, OnPaintShowTags)
 		MESSAGE_HANDLER(WM_LBUTTONDBLCLK, OnPinnedHeaderButton)
 		MESSAGE_HANDLER(WM_LBUTTONDBLCLK, OnStarButtonDown)
 		MESSAGE_HANDLER(WM_LBUTTONDBLCLK, OnCoverDoubleClick)
@@ -142,7 +190,15 @@ public:
 		MESSAGE_HANDLER(kEffectFrameMessage, OnEffectFrame)
 		MESSAGE_HANDLER(WM_TIMER, OnSortIndicatorTimer)
 		MESSAGE_HANDLER(WM_TIMER, OnSmoothScrollTimer)
+		MESSAGE_HANDLER(WM_TIMER, OnClockTimer)
 		MESSAGE_HANDLER(WM_TIMER, OnDropScrollTimer)
+		// Last, so they see only the messages that reach the list control.
+		MESSAGE_HANDLER(WM_LBUTTONDOWN, OnBandPress)
+		MESSAGE_HANDLER(WM_LBUTTONDBLCLK, OnBandPress)
+		MESSAGE_HANDLER(WM_RBUTTONDOWN, OnBandPress)
+		MESSAGE_HANDLER(WM_RBUTTONDBLCLK, OnBandPress)
+		MESSAGE_HANDLER(WM_MOUSEMOVE, OnBandMove)
+		MESSAGE_HANDLER(WM_TIMER, OnBandMove)
 		CHAIN_MSG_MAP(CListControlWithSelectionBase)
 	END_MSG_MAP()
 
@@ -154,9 +210,9 @@ protected:
 	bool GetGroupHeaderText2(size_t baseItem, pfc::string_base& out) const override;
 	int GetGroupHeaderHeight() const override;
 	int GetItemHeight() const override;
-	// A wheel animation moves the view itself, one display frame at a time, so the list control's own short
-	// animation is left out of those moves, and out of touchpad wheel moves too. Keys and scroll bar arrows still use it.
-	bool UserEnabledSmoothScroll() const override { return m_settings.smoothScroll && !m_animatingWheel && !m_plainWheel && !m_dropScrollTickMs; }
+	// Never the list control's own 50 ms glide (SW_SMOOTHSCROLL), which blocks the UI thread while it runs: keys, scroll
+	// bar arrows and thumb drags move the view at once. The wheel has its own animation (OnSmoothWheel).
+	bool UserEnabledSmoothScroll() const override { return false; }
 	void RenderGroupHeaderText2(size_t baseItem, const CRect& headerRect, const CRect& updateRect, CDCHandle dc) override;
 	// The track counts at the right end of the headers and labels follow the window's width,
 	// so a change of width repaints the whole list, not only the uncovered strip.
@@ -166,12 +222,11 @@ protected:
 	void RenderItem(t_size item, const CRect& itemRect, const CRect& updateRect, CDCHandle dc) override;
 	void RenderTrackRow(t_size item, const CRect& rowRect, const CRect& updateRect, CDCHandle dc);
 	COLORREF SelectionFill(bool focused) const;
-	// The user's own colour, or foobar2000's highlight colour so the text follows the colour scheme.
+	// The colour set on the Preferences page, or without one foobar2000's highlight colour, so it follows the colour
+	// scheme. Hearts without a colour of their own take the stars'.
 	COLORREF HeaderTextColor() const;
 	COLORREF LabelTextColor() const;
-	// The filled rating stars: their own colour, or foobar2000's highlight colour like the header and label text.
 	COLORREF StarFillColor() const;
-	// The filled hearts of the Like column: their own colour, or the star colour.
 	COLORREF LikeFillColor() const;
 	void RenderSubItemText(t_size item, t_size subItem, const CRect& subItemRect, const CRect& updateRect, CDCHandle dc, bool allowColors) override;
 	void RenderGroupOverlayColumn(size_t baseItem, size_t subItem, const CRect& albumColumnRect, const CRect& updateRect, CDCHandle dc) override;
@@ -179,6 +234,12 @@ protected:
 	void RenderItemText(t_size item, const CRect& itemRect, const CRect& updateRect, CDCHandle dc, bool allowColors) override;
 	void RenderGroupOverlay(size_t baseItem, const CRect& groupWhole, const CRect& updateRect, CDCHandle dc) override;
 	void OnViewOriginChange(CPoint delta) override;
+	// True with pinned headers, so the list control does not shift the window's pixels itself: it would shift the pinned
+	// header and the cover below it too, which stay in place (pinned_scroll.h). It then asks for the whole view to be
+	// drawn, and OnViewOriginChange, which it calls next, shifts the pixels around them instead (ShiftAroundStillParts).
+	// The list control asks this only as it moves the view, after the move and before it touches the window.
+	bool FixedOverlayPresent() override;
+	void RefreshDarkMode() override;
 	void EnsureVisibleRectAbs(const CRect& rect) override;
 	bool GetTooltipData(CPoint pointAbs, pfc::string_base& text, CRect& rect, CFontHandle& font) const override;
 	void OnColumnHeaderClick(t_size listColumn) override;
@@ -227,8 +288,11 @@ private:
 		// Client coordinates. Its top goes above the view when the next group's header pushes it out.
 		CRect rect;
 	};
-	std::optional<PinnedHeader> FindPinnedHeader() const;
-	bool IsOnPinnedHeader(CPoint clientPoint) const;
+	// rowsLower: as it was when the rows lay that many pixels lower on the window (before a move).
+	std::optional<PinnedHeader> FindPinnedHeader(int rowsLower = 0) const;
+	// The pinned header and the covers that did not move as the rows moved down by shift (pinned_scroll.h).
+	std::vector<StillPart> StillPartsOfMove(int shift) const;
+	void ShiftAroundStillParts(int shift);
 	CRect CoverBlockContentRect(size_t block, const CRect& blockRect) const;
 	CRect CoverPictureRect(const CRect& contentRect, int width, int height) const;
 	std::optional<CRect> CoverPictureRectOf(size_t block) const;
@@ -250,8 +314,14 @@ private:
 	bool FormatCellText(t_size item, t_size subItem, pfc::string_base& out) const;
 	void FormatShown(size_t item, const titleformat_object::ptr& script, pfc::string_base& out, titleformat_hook* hook = nullptr) const;
 	void SortPlaylist(const char* pattern, bool descending);
+	void SortByPreset(const GroupPreset& preset);
 	GUID ActivePlaylistGuid() const;
+	// ActivePlaylistGuid as text, empty when no playlist is active: how a drag (panel_drop.h) and the Groups page's
+	// choices (PresetDraft) know a playlist.
+	std::string ActivePlaylistKey() const;
 	void ApplyPlaylistPreset();
+	// True while ApplyPlaylistPreset shows a preset: its caller builds the groups next (ShowGrouping).
+	bool m_groupsBuiltNext = false;
 	void SaveScrollPosition();
 	void RestoreScrollPosition();
 	std::optional<StarPosition> StarAtPoint(CPoint clientPoint) const;
@@ -288,30 +358,42 @@ private:
 	LRESULT OnHeaderButtonDown(UINT, WPARAM keys, LPARAM position, BOOL& handled);
 	LRESULT OnLabelButtonUp(UINT, WPARAM, LPARAM, BOOL& handled);
 	LRESULT OnSelectPressedSection(UINT, WPARAM, LPARAM, BOOL&);
-	// What a drag moves: the selected tracks, a whole album (started on an album header), or one
-	// section under a label row such as "Disc 2" (started on that label).
-	enum class DragUnit { Tracks, Album, Section, Cover };
-	std::pair<size_t, size_t> AlbumRangeOf(size_t item) const;
-	std::pair<size_t, size_t> SectionRangeOf(size_t item, size_t level) const;
-	std::optional<size_t> LabelLevelAtPoint(CPoint clientPoint, size_t& item) const;
-	size_t DropIndexAt(CPoint clientPoint, DragUnit unit, size_t level) const;
-	bool DropLeavesOrder(size_t index) const;
-	struct DraggedTracks {
-		size_t first;
-		size_t last;
-		bool oneRun;  // every track from first to last is dragged
+	// The selection box the list control draws from a press it gets (BandRows). The panel keeps the press and the corner
+	// the box last reached, to select as the list control does, but only the tracks the box touches.
+	struct SelectionBand {
+		CPoint originAbs;
+		std::optional<CPoint> cornerAbs;
 	};
-	std::optional<DraggedTracks> SelectedTracks() const;
-	int DropLineOffsetAbs(size_t index) const;
+	std::optional<SelectionBand> m_band;
+	// While the list control takes a mouse move or a timer tick: the point it moves the box to, in client coordinates.
+	std::optional<CPoint> m_bandPoint;
+	LRESULT OnBandPress(UINT, WPARAM, LPARAM position, BOOL& handled);
+	LRESULT OnBandMove(UINT message, WPARAM wParam, LPARAM lParam, BOOL& handled);
+	bool SelectWithBand();
+	RowRange BandRowsOf(const CRect& boxAbs) const;
+	std::pair<size_t, size_t> SectionRangeOf(size_t item, size_t level) const;
+	// What a drop at the point would do: DropAt (panel_drop.h) with the panel's facts there.
+	DropResult DropHere(CPoint clientPoint) const;
+	ShownPlaylist ShownForDrop() const;
+	int DropLineAbs(const DropResult& drop) const;
+	void DropPanelDrag(CPoint clientPoint);
+	void PlaceDropMarkAgain();
+	void EraseDropLine();
 	LRESULT OnCoverWheel(UINT, WPARAM wheel, LPARAM, BOOL& handled);
 	bool IsHiddenColumn(size_t column) const;
 	bool InfoFollowsCover() const;
 	bool IsCoverDrag(size_t column) const;
 	int CoverSize() const;
+	// The cover column's width: the album art and its margin on each side, whatever the panel saved.
+	WidthAt96Dpi CoverColumnWidthAt96Dpi() const;
 	void DragCoverColumn(int width);
 	void PushTrackColumns(const std::vector<size_t>& onScreen, size_t divider, int requestedWidth);
 	int CellContentWidth(size_t item, size_t column, CDCHandle dc);
 	int ColumnContentWidth(size_t column);
+	int FixedContentWidth(size_t column) const;
+	int FixedContentWidth(ColumnKind kind) const;
+	std::optional<int> LockedWidth(const ColumnLayout::Column& column) const;
+	std::vector<int> FitTrackWidths(const std::vector<size_t>& columns, const std::vector<float>& weights, int available) const;
 	void ShowTrackWidths(const std::vector<size_t>& onScreen, const std::vector<int>& widths);
 	void FitColumnToContent(size_t column);
 	LRESULT OnHeaderBeginDrag(int, LPNMHDR header, BOOL&);
@@ -362,6 +444,7 @@ private:
 		int offset;
 	};
 	TopRow CurrentTopRow() const;
+	int ViewTopFor(const TopRow& top) const;
 	void ResizeBlocks(TopRow top);
 	LRESULT OnHeaderItemChanging(int, LPNMHDR header, BOOL& handled);
 	LRESULT OnHeaderEndTrack(int, LPNMHDR header, BOOL& handled);
@@ -374,14 +457,40 @@ private:
 	void ApplyCoverColumnWidth();
 	std::vector<size_t> TrackColumnsOnScreen() const;
 	void SaveTrackColumnWeights();
+	void KeepScreenWidths();
+	void KeepScreenWidthsOfPlaylists() const;
+	ColumnLayout WithScreenWidths(const ColumnLayout& layout) const;
+	int TrackColumnRoom() const;
+	bool CanReadTrackWidths() const;
 	bool FitTrackColumns(bool updateView = true);
 	void ApplyHeaderDragging();
 	static LRESULT CALLBACK HeaderProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR view);
 	CRect GetClientRectHook() const override;
 	HFONT HeaderFont() const;
-	std::string AlbumSummary(size_t baseItem) const;
+	// The lines of a group header: one per header line of the shown preset, or one plain line without groups. Their
+	// places are made again only when the header font, the DPI or the preset's lines change, as the list control asks
+	// for the header height all the time.
+	struct HeaderLayout {
+		struct Line {
+			HeaderLineStyle style;
+			bool holdsEnd = false;
+		};
+		std::vector<Line> lines;
+		std::vector<int> heights;
+		int height = 0;
+	};
+	const HeaderLayout& CurrentHeaderLayout() const;
+	HFONT HeaderLineFont(size_t line) const;
+	void RenderHeaderLine(const std::string& label, const std::string& summary, bool ruleWhenEmpty, CRect textRect, CDCHandle dc);
+	HeaderLineSpans SplitLine(CDCHandle dc, const std::string& summary, int textWidth, CRect& textRect) const;
+	bool GetHeaderLineTooltip(size_t baseItem, CPoint pointAbs, pfc::string_base& text, CRect& rect, CFontHandle& font) const;
+	bool GetLabelLineTooltip(size_t item, CPoint pointAbs, pfc::string_base& text, CRect& rect, CFontHandle& font) const;
 	bool IsPlayingItem(size_t item) const;
 	void RefreshPlayingRow();
+	void RefreshPlayingState();
+	// The row last drawn as the playing track (RenderTrackRow), which may show it until drawn again.
+	std::optional<size_t> m_playingRowDrawn;
+	void InvalidateTrackRows(const bit_array& items);
 	LRESULT OnDurationButtonDown(UINT, WPARAM, LPARAM position, BOOL& handled);
 	int LabelLinesAbove(size_t item) const;
 	int BlockRowsHeight(size_t block) const;
@@ -391,24 +500,112 @@ private:
 	LRESULT OnCoverLoadsFinished(UINT, WPARAM, LPARAM, BOOL&);
 	void ShowInfoColumn(bool show);
 	void ShowGroupingColumns();
-	void RememberPlaylistGrouping(const std::string& name);
+	// The preset the panel draws: the Groups page's choice for the active playlist, or else its own.
+	const GroupPreset& ShownPreset() const;
+	// Compiles the shown preset's patterns and lays the panel out for it. Capture the column widths before the shown
+	// preset changes.
+	void ShowGrouping();
+	// Shows the grouping, keeping the shown preset when it is that one already.
+	void UseGrouping(const Grouping& grouping);
+	// A pick of the Groups menu: remembered for the active playlist, or without that the panel's default.
+	void Choose(const Grouping& grouping);
+	// What the playlist shows of its own: none when it shows the default.
+	std::optional<Grouping> PlaylistOwnGrouping(t_size playlist) const;
+	// What the active playlist shows, its own or the default, and with it whether it follows the default.
+	Grouping ReadActiveGrouping();
+	// Every panel shows the active playlist: each takes what is stored with it now.
+	static void ShowStoredGrouping();
+	// False when the active playlist cannot keep a preset of its own.
+	bool RememberPlaylistGrouping(const std::string& name);
 	const ColumnDef* FindColumnDef(const std::string& name) const;
 	void CaptureColumnWidths();
-	void CaptureColumnWidths(bool readTrackWidths);
 	ColumnLayout CapturedLayout();
 	void RebuildColumns();
-	void OnCustomColumnsChanged(const std::vector<std::pair<std::string, std::string>>& renames);
-	void OnGroupPresetsChanged(const std::vector<std::pair<std::string, std::string>>& renames);
+	void ReloadPresets(const std::vector<std::pair<std::string, std::string>>& renames);
 	void RenderSubgroupLabels(size_t item, const CRect& labelRect, CDCHandle dc);
-	std::string SectionSummary(size_t item, size_t level) const;
 	void RenderCover(size_t block, const CRect& blockRect, CDCHandle dc);
 	void RenderInfoLines(size_t block, const CRect& blockRect, CDCHandle dc);
-	void RenderPickedInfoLines(size_t block, const CRect& blockRect, CDCHandle dc);
+	// Where a line beside a cover is drawn.
+	struct CoverLineRow {
+		size_t line;
+		CRect rect;
+		// Right of the line's name, when it has one.
+		CRect value;
+		bool dimmed;
+	};
+	// The lines that take a row, top down from contentRect's top. The panel's font must be selected into dc.
+	std::vector<CoverLineRow> CoverLineRows(size_t block, const CRect& contentRect, CDCHandle dc) const;
+	// Where the cover's lines go, in client coordinates (CoverBlockContentRect). None without an info column.
+	std::optional<CRect> CoverTextRect(size_t block) const;
+	std::optional<CoverLineRow> CoverLineRowOf(size_t block, size_t line) const;
+	// The cover and line drawn at the point, where nothing else lies over it (PartAt).
+	struct CoverLineSpot {
+		size_t block;
+		size_t line;
+		bool operator==(const CoverLineSpot&) const = default;
+	};
+	std::optional<CoverLineSpot> CoverLineAt(CPoint clientPoint) const;
+	// The value of a cover line with every value it lists ("A, B, C, D" for "A, B, C +1").
+	std::string WholeCoverLineValue(size_t block, size_t line) const;
+	// The whole value when the line shows less than it: cut at its end, or listed with "+N". Nothing otherwise.
+	struct WholeCoverLine {
+		std::string text;
+		int width;
+		CRect value;
+	};
+	std::optional<WholeCoverLine> CutCoverLine(size_t block, size_t line) const;
+	// The cover line under a resting pointer shows its whole value, moving to the left when it is too long for its place
+	// (text_flow.h). It ends when the pointer leaves the line, at a scroll, press or menu, with another playlist or
+	// preset, and when the window loses the foreground.
+	struct CoverLineFlow {
+		CoverLineSpot spot;
+		// The cover's tracks and the line's value as drawn when it began, to find it again after the groups are built anew.
+		std::pair<size_t, size_t> items;
+		std::string shown;
+		// Without a whole value the line shows all of itself already, and the pointer resting there changes nothing.
+		std::optional<WholeCoverLine> whole;
+		int distance = 0;
+		double startMs = 0;
+		int drawnOffset = 0;
+		// Ends the flow when the window in front changes and the panel's is no longer it.
+		std::unique_ptr<ForegroundWatch> foregroundWatch;
+	};
+	std::optional<CoverLineFlow> m_coverLineFlow;
+	static constexpr UINT_PTR kCoverLineFlowTimer = 0x4750464c;
+	bool PanelInForeground() const;
+	LRESULT OnCoverLineMouse(UINT message, WPARAM wParam, LPARAM lParam, BOOL& handled);
+	LRESULT OnCoverLineFlowTimer(UINT, WPARAM timer, LPARAM, BOOL& handled);
+	void StartCoverLineFlow(const CoverLineSpot& spot);
+	void EndCoverLineFlow();
+	// After the groups were built again: the flow goes on when its cover and line show the same as before.
+	void KeepCoverLineFlow();
+	// Repaints the line as the time has it; true while it moves, so the effect clock draws the next frame. While it rests,
+	// kCoverLineFlowTimer is set for when the rest ends.
+	bool StepCoverLineFlow();
+	void InvalidateCoverLine(const CoverLineSpot& spot);
+	void RenderFlowingCoverLine(const CoverLineRow& row, CDCHandle dc);
+	void UpdateCoverLineValues();
+	// What the header lines, label rows and right ends show (ShowGroupTexts).
+	void UpdateGroupTexts();
+	// Reads the tracks for the fields of the whole group shown but not read yet (m_groupFieldsRead).
+	void ReadMissingGroupValues();
+	// The value of the cover line for the items from first up to end, with values for the group fields (LineValueOf).
+	// coverText caches the cover text formatted last: its item, and the text cut into its lines, as several cover lines
+	// can be pieces of one text. everyText: list every value, without "+N".
+	std::string CoverLineValue(const CoverLine& line, const LineValuePlan& plan, const std::vector<titleformat_object::ptr>& pieceScripts,
+	                           const titleformat_object::ptr& lineScript, size_t first, size_t end, const GroupValues& values,
+	                           std::pair<size_t, std::vector<std::string>>& coverText, bool everyText = false) const;
 	void LoadInfoLines();
-	// The label patterns of the active preset whose lines show no tracks and length (ToggleLabelSummary).
-	std::vector<std::string> m_hiddenLabelSummaries;
-	void OnInfoLinesChanged();
-	std::optional<size_t> BlockInColumnAt(CPoint clientPoint, size_t column) const;
+	// Tag changes not shown yet, per item; empty when there are none. They are shown once for a run of changes
+	// (kTagsChangedMessage), and before anything is painted or scrolled to.
+	std::vector<bool> m_tagsChanged;
+	static constexpr UINT kTagsChangedMessage = WM_APP + 47;
+	void ShowChangedTags();
+	void InvalidateBlockCell(size_t block, size_t column);
+	void InvalidateCoversOf(const std::string& path);
+	LRESULT OnTagsChanged(UINT, WPARAM, LPARAM, BOOL&);
+	LRESULT OnPaintShowTags(UINT, WPARAM, LPARAM, BOOL& handled);
+	LRESULT OnEraseOnlyInPaint(UINT, WPARAM dc, LPARAM, BOOL& handled);
 
 	void on_items_added(t_size base, metadb_handle_list_cref items, const bit_array& selection) override;
 	void on_items_reordered(const t_size* order, t_size count) override;
@@ -422,9 +619,9 @@ private:
 	void on_item_ensure_visible(t_size index) override;
 	void on_playlist_switch() override;
 
-	void on_playback_new_track(metadb_handle_ptr) override { UpdateItemsAll(); }
-	void on_playback_stop(play_control::t_stop_reason) override { UpdateItemsAll(); }
-	void on_playback_pause(bool) override { UpdateItemsAll(); }
+	void on_playback_new_track(metadb_handle_ptr) override { RefreshPlayingState(); }
+	void on_playback_stop(play_control::t_stop_reason) override { RefreshPlayingState(); }
+	void on_playback_pause(bool) override { RefreshPlayingState(); }
 	void on_playback_time(double) override { RefreshPlayingRow(); }
 	void on_playback_seek(double) override { RefreshPlayingRow(); }
 
@@ -437,8 +634,16 @@ private:
 	StarHover m_starHover;
 	// The shared presets. Never empty.
 	std::vector<GroupPreset> m_presets;
+	// What the panel shows, but for the Groups page's choice (m_pageChoice).
 	size_t m_activePreset = 0;
 	bool m_ungrouped = false;
+	Grouping m_default;
+	// The active playlist has no preset of its own, so it shows m_default (ApplyPlaylistPreset).
+	bool m_followsDefault = true;
+	// The Groups page's choice for the active playlist, shown over m_activePreset and m_ungrouped (ShowPageChoice).
+	std::optional<PresetPreview> m_pageChoice;
+	// m_pageChoice is a choice for the active playlist itself, not the default chosen.
+	bool m_pageChoiceIsOwn = false;
 	bool m_autoSizeColumns = true;
 	// True while this view sets column widths itself, so the header's notices of them are not taken for a drag.
 	bool m_fittingColumns = false;
@@ -455,6 +660,7 @@ private:
 		std::vector<int> widths;
 		std::vector<int> fits;
 		std::vector<bool> fixedContent;
+		std::vector<bool> locked;
 	};
 	std::optional<DividerDrag> m_dividerDrag;
 	// A column title dragged to move its column (OnHeaderBeginDrag). Waiting: the title was pressed and moved a little,
@@ -466,6 +672,8 @@ private:
 	DWORD m_headerPressTime = 0;
 	int m_headerPressX = 0;
 	int m_waitingColumn = -1;
+	// Off while several widths are set and the header is to be drawn once after them (HeaderProc).
+	bool m_headerRedraws = true;
 	std::optional<ColumnDrag> m_columnDrag;
 	// The columns before each change of their order, widths or set, the latest last, and the changes undone, for Ctrl+Z
 	// and Ctrl+Y. They last while those changes are the latest in the panel: a change of the playlist drops them, and
@@ -484,13 +692,18 @@ private:
 	// column widths sliding (then done runs), and a clicked heart or star popping (star 0 is the heart).
 	SmoothScrollTimingThread m_effectClock;
 	static constexpr UINT kEffectFrameMessage = WM_APP + 45;
+	// Stop the paused clocks (PauseClock).
+	static constexpr UINT_PTR kColumnClockTimer = 0x47504343;
+	static constexpr UINT_PTR kEffectClockTimer = 0x47504345;
+	void PauseClock(SmoothScrollTimingThread& clock, UINT_PTR timer);
+	LRESULT OnClockTimer(UINT, WPARAM timer, LPARAM, BOOL& handled);
 	struct ColumnWidthSlide {
 		std::vector<size_t> columns;
 		WidthSlide slide;
 		std::function<void()> done;
 	};
 	std::optional<ColumnWidthSlide> m_columnWidthSlide;
-	bool m_coversFading = false;
+	FadingPlaces m_fadingCovers;
 	struct Pop {
 		size_t item;
 		size_t subItem;
@@ -498,41 +711,59 @@ private:
 		double startMs;
 	};
 	std::optional<Pop> m_pop;
-	titleformat_object::ptr m_albumScript;
+	// One per header line of the active preset.
+	std::vector<titleformat_object::ptr> m_headerScripts;
+	// The cover text (CoverLines::text), for the lines beside a cover.
 	titleformat_object::ptr m_blockScript;
+	// What splits the covers, and a script for each of its patterns.
+	BlockKeyPlan m_blockKeyPlan;
+	std::vector<titleformat_object::ptr> m_blockKeyScripts;
 	std::vector<titleformat_object::ptr> m_subgroupScripts;
-	// Lines of text shown beside each cover. Zero hides the info column.
+	// Rows of text kept beside each cover, one per line of m_coverLines. Zero hides the info column.
 	int m_blockLineCount = 0;
-	// The lines picked in the info popup for the active preset (info_lines.h), drawn instead of the cover pattern's text.
-	// An item has its translated name, empty when the name is not shown, and its script. A line of the cover pattern
-	// that is no item has a script of its own (WholePatternOf), or when it cannot stand alone the index of its part in
-	// the cover pattern's text.
-	struct InfoLine {
-		std::string label;
-		titleformat_object::ptr script;
-		int patternLine = -1;
-	};
-	bool m_infoLinesPicked = false;
-	std::vector<InfoLine> m_infoLines;
+	// The lines beside the covers (ResolveCoverLines), with a script for each line's pattern and its name as shown
+	// (CoverLineNameText).
+	CoverLines m_coverLines;
+	std::vector<titleformat_object::ptr> m_coverLineScripts;
+	std::vector<std::wstring> m_coverLineLabels;
+	// How each line's value is made for a cover, with a script for each of its pieces (PlanLineValue).
+	std::vector<LineValuePlan> m_coverValuePlans;
+	std::vector<std::vector<titleformat_object::ptr>> m_coverPieceScripts;
+	// The header lines, label rows and right ends formatted once the tracks are grouped, a script for each pattern.
+	GroupTextPlan m_groupTextPlan;
+	std::vector<titleformat_object::ptr> m_groupTextScripts;
+	// The group fields the shown preset uses, and whether its header or label patterns do: then their keys are made
+	// with the placeholder.
+	GroupFieldSet m_groupFieldsShown = 0;
+	bool m_groupFieldsInKeys = false;
+	// The values of every run of tracks (GroupValueSums), with the facts read for the fields m_groupFieldsRead.
+	GroupValueSums m_groupSums;
+	GroupFieldSet m_groupFieldsRead = 0;
+	// Per cover block, the value of each line and how it is drawn (cover_line_looks.h), formatted when the groups are
+	// built, not when they are drawn.
+	std::vector<std::vector<std::string>> m_coverLineValues;
+	std::vector<std::vector<CoverLineLook>> m_coverLineLooks;
 	GroupModel m_groups;
 	CoverCache m_covers;
-	TextPainter m_text;
+	// Measuring keeps laid-out lines for reuse, so the tooltip, which the list control asks of a const panel, measures too.
+	mutable TextPainter m_text;
 	// The text of the tooltip on screen, which the tooltip is drawn with (see DrawTooltip).
 	mutable std::wstring m_tooltipText;
 	ViewSettings m_settings = LoadViewSettings();
 	HFONT m_hostFont = NULL;
 	CFont m_trackFont;
 	CFont m_headerFont;
+	mutable HeaderLineFonts m_headerLineFonts;
+	mutable HeaderLayout m_headerLayout;
 	CFont m_playingFont;
 	// The rating stars, from a Windows icon font when one is installed (StarFont).
 	CFont m_starFont;
 	int m_starFontHeight = 0;
 	bool m_starFontIsIcons = false;
-	// The unit of the drag that is running, and for a section drag the label level it started on.
-	DragUnit m_dragUnit = DragUnit::Tracks;
-	size_t m_dragLevel = 0;
-	// While RunDragDrop moves the selection: its first and last track.
-	std::optional<DraggedTracks> m_dragged;
+	// The last drag that entered from elsewhere. A drag that started in a panel is RunningPanelDrag.
+	Drag m_outsideDrag;
+	// The answer behind the drop mark the list control shows (InsertIndexFromPointEx).
+	mutable DropResult m_drop;
 	// Where the panel last drew its own drop line, in list coordinates (RenderOverlay2).
 	std::optional<int> m_dropLineDrawnAbs;
 	HeaderSortMemory<GUID> m_headerSort;
@@ -545,9 +776,6 @@ private:
 	// A left press on a cover that has not yet become a click or a drag: where it was, and the cover's tracks.
 	struct CoverPress { CPoint point; size_t first; size_t count; };
 	std::optional<CoverPress> m_coverPress;
-	// True while a drag that started on a cover runs. The list control does not know of it (its own flag for a
-	// drag in progress is private), so DragDropAccept2 says the drop is a move inside the panel.
-	bool m_coverDragActive = false;
 	static constexpr UINT kSelectSectionMessage = WM_APP + 41;
 	// Posted once for a run of finished cover loads, which may have found blocks without album art.
 	static constexpr UINT kCoverLoadsMessage = WM_APP + 46;
@@ -565,20 +793,13 @@ private:
 	std::optional<SmoothScrollHelper> m_smoothScroll;
 	// True while the helper moves the view, so that move does not end the animation.
 	bool m_animatingWheel = false;
-	// True while the list control scrolls for a touchpad wheel message, so it adds no glide of its own (OnSmoothWheel).
-	bool m_plainWheel = false;
-	// Drop scrolling with smooth scrolling on (OnDropScrollTimer): when the list control's drop scroll timer last ticked,
-	// when the view last moved, its speed, and the part of a pixel not moved yet.
-	std::optional<double> m_dropScrollTickMs;
-	double m_dropScrollFrameMs = 0;
-	double m_dropScrollSpeed = 0;
-	double m_dropScrollCarry = 0;
-	double m_dropScrollSpeedX = 0;
-	double m_dropScrollCarryX = 0;
-	// Since when the pointer has stayed in one edge zone, -1 for the top and 1 for the bottom (DropScrollAcceleration).
-	double m_dropScrollEdgeSinceMs = 0;
-	int m_dropScrollEdge = 0;
-	LRESULT OnSmoothWheel(UINT, WPARAM wheel, LPARAM point, BOOL& handled);
+	// Set by FixedOverlayPresent for the OnViewOriginChange that follows it: the window showed the view before the move
+	// in full (nothing was left to draw), so its pixels can be shifted.
+	bool m_shiftPixelsNext = false;
+	// Drop scrolling with smooth scrolling on (OnDropScrollTimer).
+	DropScroll m_dropScroll;
+	LRESULT OnSmoothWheel(UINT, WPARAM wheel, LPARAM, BOOL& handled);
+	LRESULT OnPressStopsWheel(UINT, WPARAM, LPARAM, BOOL& handled);
 	LRESULT OnSmoothScrollFrame(UINT, WPARAM, LPARAM, BOOL&);
 	LRESULT OnSmoothScrollTimer(UINT, WPARAM timer, LPARAM, BOOL& handled);
 	void StopSmoothScroll();
@@ -595,10 +816,6 @@ private:
 	void InvalidateSortArrow();
 	void DrawFadingSortArrow(CDCHandle dc, size_t column, const CRect& itemRect);
 	void ForgetHeaderSort();
-	// Total length in seconds of each album, in album order.
-	std::vector<double> m_albumSeconds;
-	// Total length of the items before each item, one more entry than items, so a range sums in one step.
-	std::vector<double> m_secondsBefore;
 	// Item whose group header has keyboard focus, or SIZE_MAX. While set, no track row has focus in this view.
 	size_t m_groupFocus = SIZE_MAX;
 	t_size m_selectionStart = SIZE_MAX;
@@ -608,15 +825,17 @@ private:
 	ui_selection_holder::ptr m_selectionHolder;
 	// The row at the top of the view before rows are removed (on_items_removing, KeepTopRow).
 	std::optional<TopRow> m_topBeforeRemoval;
-	// Columns per playlist (EnterPlaylistColumns). The base is the panel's layout, set while the setting is on.
-	// The layout on entering is set while a playlist is shown with the setting on, and tells a change apart.
-	std::optional<ColumnLayout> m_baseLayout;
+	// Columns per playlist (EnterPlaylistColumns). The layout on entering is set while a playlist is shown with the
+	// setting on, and tells a change apart.
+	DefaultColumns m_defaultColumns{ m_settings.columnsPerPlaylist };
 	std::optional<ColumnLayout> m_layoutOnEnter;
 	GUID m_columnsPlaylist = pfc::guid_null;
 	static std::optional<ColumnLayout> PlaylistColumns(t_size playlist);
 	static void SetPlaylistColumns(t_size playlist, const ColumnLayout& layout);
 	void EnterPlaylistColumns();
 	void LeavePlaylistColumns();
-	void SyncColumnsPerPlaylist();
+	void SyncColumnsPerPlaylist(bool savedOn);
+	void ForgetPlaylistColumns();
+	void ShowDefaultColumns();
 	void KeepTopRow(const TopRow& before, const bit_array& removed, size_t oldCount);
 };

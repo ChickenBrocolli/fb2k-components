@@ -145,9 +145,8 @@ void SmoothScrollTimingThread::Stop() {
 }
 
 SmoothScrollHelper::SmoothScrollHelper(HWND wnd, UINT messageId, UINT_PTR timerId, CurrentPositionFunc currentPosition,
-	ClampPositionFunc clampPosition, HandleScrollFunc handleScroll)
-	: m_wnd(wnd), m_messageId(messageId), m_timerId(timerId), m_currentPosition(std::move(currentPosition)),
-	m_clampPosition(std::move(clampPosition)), m_handleScroll(std::move(handleScroll)) {}
+	HandleScrollFunc handleScroll)
+	: m_wnd(wnd), m_messageId(messageId), m_timerId(timerId), m_currentPosition(std::move(currentPosition)), m_handleScroll(std::move(handleScroll)) {}
 
 void SmoothScrollHelper::DeltaScroll(int delta, const smooth_scroll::InertiaParams& inertia) {
 	using namespace smooth_scroll;

@@ -83,10 +83,6 @@ inline std::vector<TextPart> SplitTextParts(const std::string& text, bool splitB
 	return parts;
 }
 
-inline std::vector<TextPart> SplitBracketParts(const std::string& text) {
-	return SplitTextParts(text, true);
-}
-
 inline bool HasBracket(const std::string& text) {
 	return text.find_first_of("([{") != std::string::npos;
 }

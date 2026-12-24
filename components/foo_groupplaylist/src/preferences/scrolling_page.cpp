@@ -6,7 +6,8 @@
 #include <cmath>
 #include <cwchar>
 
-#include "view/playlist_view.h"
+#include "common/tab_lines.h"
+#include "view/panels.h"
 #include "settings/preferences_pages.h"
 #include "resource.h"
 #include "language/ui_language.h"
@@ -34,7 +35,6 @@ int SettingOfControl(const int (&ids)[kSettingCount], int id) {
 	return -1;
 }
 
-// Everything the page edits.
 struct ScrollValues {
 	PageViewSettings<SettingsPage::Scrolling> view;
 	smooth_scroll::InertiaParams params;
@@ -50,7 +50,6 @@ ScrollValues SavedScrollValues() {
 	return { { LoadViewSettings() }, LoadInertiaParams(), LoadScrollPresetName(), LoadUserScrollPresets() };
 }
 
-// The view settings with the page's part replaced.
 ViewSettings WithScrollValues(ViewSettings view, const ScrollValues& values) {
 	values.view.CopyTo(view);
 	return view;
@@ -117,7 +116,7 @@ public:
 		SaveInertiaParams(m_values.params);
 		SaveScrollPresetName(m_values.presetName);
 		SaveUserScrollPresets(m_values.userPresets);
-		PlaylistView::ApplyViewSettings(WithScrollValues(LoadViewSettings(), m_values));
+		ApplyViewSettings(WithScrollValues(LoadViewSettings(), m_values));
 		m_shown = m_values;
 		m_lastSaved = SavedScrollValues();
 		m_callback->on_state_changed();
@@ -181,7 +180,7 @@ public:
 private:
 	BOOL OnInitDialog(CWindow, LPARAM) {
 		m_dark.AddDialogWithControls(*this);
-		m_texts.Translate(*this);
+		m_texts.Translate(*this, [this] { ShowValues(); });
 		for (int i = 0; i < kSettingCount; ++i) {
 			const InertiaSetting& setting = kInertiaSettings[i];
 			CTrackBarCtrl slider(GetDlgItem(kSliderIds[i]));
@@ -333,7 +332,7 @@ private:
 	void OnSaveAsNew(UINT, int, CWindow) {
 		CString typed;
 		GetDlgItemText(IDC_SCROLL_NEW_NAME, typed);
-		const std::string name = pfc::stringcvt::string_utf8_from_wide(typed).get_ptr();
+		const std::string name = FieldText(pfc::stringcvt::string_utf8_from_wide(typed).get_ptr());
 		std::vector<std::string> shownBuiltIns;
 		for (const ScrollPreset& preset : BuiltInScrollPresets()) shownBuiltIns.push_back(Tr(preset.name.c_str()));
 		const ScrollPresetNameProblem problem = CheckNewScrollPresetName(name, m_values.userPresets, shownBuiltIns);

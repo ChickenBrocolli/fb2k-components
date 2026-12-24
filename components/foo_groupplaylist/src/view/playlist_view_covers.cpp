@@ -1,22 +1,49 @@
 #include "stdafx.h"
 
 #include "view/playlist_view_internal.h"
+#include "view/block_key_hook.h"
 
-// The cover column of a block reaches below its track rows: the last row is made taller to fit the
-// cover. The list control does not count that extra space as part of any row, so the block is found
-// from the full row heights here. Otherwise a block with one track could hardly be clicked at all.
-std::optional<size_t> PlaylistView::CoverColumnBlockAt(CPoint clientPoint) const {
-	return BlockInColumnAt(clientPoint, kCoverColumn);
+PanelPart PlaylistView::PartAt(CPoint clientPoint) const {
+	return ::PartAt(LayoutAt(clientPoint));
 }
 
-// Only the picture is the cover. The cover column below it, or where a block has no cover, is empty space, which a
-// click clears the selection on, as in the original SimPlaylist.
-std::optional<size_t> PlaylistView::CoverBlockAt(CPoint clientPoint) const {
-	const std::optional<size_t> block = CoverColumnBlockAt(clientPoint);
-	if (!block) return std::nullopt;
-	const std::optional<CRect> picture = CoverPictureRectOf(*block);
-	if (!picture || !picture->PtInRect(clientPoint)) return std::nullopt;
-	return block;
+// The layout around the point as the list control has it, for PartAt (panel_parts.h), which decides.
+// The cover and info columns of a block reach below its track rows: the last row is made taller to fit the cover. The
+// list control does not count that extra space as part of any row, so the row is found from the full row heights here.
+// Otherwise a block with one track could hardly be clicked at all.
+PartLayout PlaylistView::LayoutAt(CPoint clientPoint) const {
+	PartLayout at;
+	at.x = clientPoint.x;
+	at.y = clientPoint.y;
+	at.top = GetClientRectHook().top;
+	if (const std::optional<PinnedHeader> pinned = FindPinnedHeader()) at.pinned = PartLayout::Pinned{ pinned->firstItem, pinned->rect.bottom };
+	size_t header = 0;
+	if (GroupHeaderFromPoint2(clientPoint, header)) at.groupHeader = header;
+	const size_t count = GetItemCount();
+	const size_t item = count > 0 && count == m_groups.ItemCount() ? IndexFromPointAbs(PointClientToAbs(clientPoint).y) : SIZE_MAX;
+	if (item < count) {
+		const int top = GetItemRect(item).top;
+		at.row = PartLayout::Row{ item, top, top + GetItemHeightCached(item), GetItemHeight(), m_groups.LabelLinesOf(item) };
+		const auto spanOf = [&](size_t column) {
+			const CRect cell = GetSubItemRect(item, column);
+			return PartSpan{ cell.left, cell.right };
+		};
+		for (const int column : GetColumnOrderArray()) {
+			const PartSpan span = spanOf(static_cast<size_t>(column));
+			if (span.right > span.left) at.columns.push_back({ static_cast<size_t>(column), span });
+		}
+		at.cover = spanOf(kCoverColumn);
+		if (m_blockLineCount > 0) at.info = spanOf(kInfoColumn);
+		// Only the picture is the cover. The cover column below it, or where a block has no cover, is empty space.
+		if (at.cover.Holds(at.x)) {
+			if (const std::optional<CRect> picture = CoverPictureRectOf(m_groups.BlockIndexOf(item))) at.coverPicture = PartRect{ picture->left, picture->top, picture->right, picture->bottom };
+		}
+	}
+	return at;
+}
+
+size_t PlaylistView::BlockOf(const PanelPart& part) const {
+	return part.item < m_groups.ItemCount() ? m_groups.BlockIndexOf(part.item) : SIZE_MAX;
 }
 
 std::optional<CRect> PlaylistView::CoverPictureRectOf(size_t block) const {
@@ -40,22 +67,6 @@ CRect PlaylistView::CoverPictureRect(const CRect& contentRect, int width, int he
 	const int left = contentRect.left + inset + (size - width) / 2;
 	const int top = contentRect.top + inset + (size - height) / 2;
 	return CRect(left, top, left + width, top + height);
-}
-
-std::optional<size_t> PlaylistView::InfoBlockAt(CPoint clientPoint) const {
-	if (m_blockLineCount == 0) return std::nullopt;
-	return BlockInColumnAt(clientPoint, kInfoColumn);
-}
-
-std::optional<size_t> PlaylistView::BlockInColumnAt(CPoint clientPoint, size_t column) const {
-	size_t header = 0;
-	if (GroupHeaderFromPoint2(clientPoint, header) || m_groups.ItemCount() == 0) return std::nullopt;
-	const int y = PointClientToAbs(clientPoint).y;
-	const size_t item = IndexFromPointAbs(y);
-	if (item >= m_groups.ItemCount() || y < GetItemOffsetAbs(item)) return std::nullopt;
-	const CRect cell = GetSubItemRect(item, column);
-	if (clientPoint.x < cell.left || clientPoint.x >= cell.right) return std::nullopt;
-	return m_groups.BlockIndexOf(item);
 }
 
 // Selects the tracks of a cover block and puts the focus on its first track, which it returns.
@@ -82,20 +93,22 @@ bool PlaylistView::SelectPartWithModifiers(WPARAM keys, size_t first, size_t cou
 // A selection that already holds the cover's tracks stays for the drag, so several covers move together.
 LRESULT PlaylistView::OnCoverButtonDown(UINT, WPARAM keys, LPARAM position, BOOL& handled) {
 	const CPoint point(position);
-	const std::optional<size_t> block = CoverBlockAt(point);
-	if (!block) {
-		// Left to the list control, a press beside a track row would select that track.
-		if (!CoverColumnBlockAt(point)) {
-			handled = FALSE;
-			return 0;
-		}
+	const PanelPart part = PartAt(point);
+	if (part.kind == PanelPartKind::CoverColumn) {
+		// Empty space: a click clears the selection. Left to the list control, a press beside a track row would select
+		// that track.
 		SetFocus();
 		if ((keys & (MK_CONTROL | MK_SHIFT)) == 0) SetSelection(pfc::bit_array_true(), pfc::bit_array_false());
 		return 0;
 	}
+	if (part.kind != PanelPartKind::CoverPicture) {
+		handled = FALSE;
+		return 0;
+	}
 	SetFocus();
-	const size_t first = m_groups.BlockAt(*block).firstItem;
-	const size_t count = m_groups.BlockSize(*block);
+	const size_t block = BlockOf(part);
+	const size_t first = m_groups.BlockAt(block).firstItem;
+	const size_t count = m_groups.BlockSize(block);
 	if (SelectPartWithModifiers(keys, first, count)) return 0;
 	SelectForMenu(first, count);
 	SetFocusItem(first);
@@ -115,6 +128,19 @@ LRESULT PlaylistView::OnCoverButtonUp(UINT, WPARAM, LPARAM, BOOL& handled) {
 	return 0;
 }
 
+// A double click on a cover plays the tracks under that cover from the first one.
+LRESULT PlaylistView::OnCoverDoubleClick(UINT, WPARAM, LPARAM position, BOOL& handled) {
+	const PanelPart part = PartAt(CPoint(position));
+	if (part.kind != PanelPartKind::CoverPicture) {
+		// Empty space in the cover column plays nothing, and the list control would play the track row beside it.
+		handled = part.kind == PanelPartKind::CoverColumn ? TRUE : FALSE;
+		return 0;
+	}
+	// The cover's tracks are selected first, as a double click on an album header selects the album.
+	m_playlists->activeplaylist_execute_default_action(SelectCoverBlock(BlockOf(part)));
+	return 0;
+}
+
 LRESULT PlaylistView::OnCoverMouseMove(UINT, WPARAM buttons, LPARAM position, BOOL& handled) {
 	handled = FALSE;
 	if (!m_coverPress) return 0;
@@ -127,9 +153,7 @@ LRESULT PlaylistView::OnCoverMouseMove(UINT, WPARAM buttons, LPARAM position, BO
 	if (std::abs(point.x - origin.x) <= GetSystemMetrics(SM_CXDRAG) && std::abs(point.y - origin.y) <= GetSystemMetrics(SM_CYDRAG)) return 0;
 	m_coverPress.reset();
 	if (GetCapture() == m_hWnd) ReleaseCapture();
-	m_coverDragActive = true;
 	RunDragDrop(PointClientToAbs(origin), false);
-	m_coverDragActive = false;
 	handled = TRUE;
 	return 0;
 }
@@ -138,7 +162,7 @@ LRESULT PlaylistView::OnCoverMouseMove(UINT, WPARAM buttons, LPARAM position, BO
 // What was learned is kept by file: the cache drops covers that were not drawn for a while, and F5 drops them all, and a
 // block would grow and shrink again each time.
 bool PlaylistView::UpdateBlocksWithoutArt() {
-	const size_t count = m_ungrouped || !m_settings.collapseMissingArt ? 0 : m_groups.BlockCount();
+	const size_t count = ShowsCovers() && m_settings.collapseMissingArt ? m_groups.BlockCount() : 0;
 	std::vector<bool> without(count, false);
 	const int pixels = Scaled(m_settings.coverSize);
 	metadb_handle_ptr track;
@@ -211,97 +235,122 @@ void PlaylistView::RenderCover(size_t block, const CRect& blockRect, CDCHandle d
 		SelectObjectScope bitmapScope(memory, cover);
 		const int width = MulDiv(dimensions.bmWidth, size, madeForPixels);
 		const int height = MulDiv(dimensions.bmHeight, size, madeForPixels);
-		// A cover that just arrived fades in; the effect clock draws it again until it is fully there.
+		const CRect picture = CoverPictureRect(blockRect, width, height);
+		// A cover that just arrived fades in; the effect clock draws its place again until it is fully there.
 		const int opacity = FadeInOpacity(arrivedMs, NowMs(), kCoverFadeMs);
 		if (opacity < 255) {
-			m_coversFading = true;
+			m_fadingCovers.Note({ picture.left, picture.top, picture.right, picture.bottom });
 			StartEffectClock();
 		}
 		// The cover keeps its transparency, so a cover with a see-through background sits on the row colour.
 		const BLENDFUNCTION blend = { AC_SRC_OVER, 0, static_cast<BYTE>(opacity), AC_SRC_ALPHA };
-		const CRect picture = CoverPictureRect(blockRect, width, height);
 		dc.AlphaBlend(picture.left, picture.top, width, height, memory, 0, 0, dimensions.bmWidth, dimensions.bmHeight, blend);
 	});
 }
 
-void PlaylistView::RenderInfoLines(size_t block, const CRect& blockRect, CDCHandle dc) {
-	if (m_infoLinesPicked) {
-		RenderPickedInfoLines(block, blockRect, dc);
+// The value of each line beside each cover, and within each group the lines like those of the cover above, dimmed.
+void PlaylistView::UpdateCoverLineValues() {
+	m_coverLineValues.assign(m_groups.BlockCount(), {});
+	m_coverLineLooks.assign(m_groups.BlockCount(), {});
+	if (!ShowsGroups() || m_coverLines.lines.empty()) {
+		KeepCoverLineFlow();
 		return;
 	}
-	pfc::string8_fastalloc text;
-	m_playlists->activeplaylist_item_format_title(m_groups.BlockAt(block).firstItem, nullptr, text, m_blockScript, nullptr, playback_control::display_level_none);
-
-	SelectObjectScope fontScope(dc, static_cast<HGDIOBJ>(GetFont()));
-	dc.SetTextColor(GetSysColorHook(colorText));
-	dc.SetBkMode(TRANSPARENT);
-
-	const int rowHeight = GetItemHeight();
-	const int padding = static_cast<int>(GetColumnSpacing());
-	CRect lineRect(blockRect.left + padding, blockRect.top, blockRect.right - padding, blockRect.top + rowHeight);
-	const char* line = text.c_str();
-	while (lineRect.top < blockRect.bottom) {
-		const char* lineEnd = strchr(line, '|');
-		const t_size length = lineEnd ? static_cast<t_size>(lineEnd - line) : strlen(line);
-		RenderTextParts(std::string(line, length).c_str(), lineRect, TextPainter::Align::Left, false, dc);
-		if (!lineEnd) break;
-		line = lineEnd + 1;
-		lineRect.OffsetRect(0, rowHeight);
+	ReadMissingGroupValues();
+	std::pair<size_t, std::vector<std::string>> coverText(SIZE_MAX, std::vector<std::string>());
+	for (size_t block = 0; block < m_groups.BlockCount(); ++block) {
+		const auto [first, end] = m_groups.BlockItems(block);
+		const GroupValues values = m_groupSums.Of(first, end);
+		for (size_t line = 0; line < m_coverLines.lines.size(); ++line) {
+			m_coverLineValues[block].push_back(CoverLineValue(m_coverLines.lines[line], m_coverValuePlans[line], m_coverPieceScripts[line],
+				m_coverLineScripts[line], first, end, values, coverText));
+		}
 	}
+	for (size_t album = 0; album < m_groups.AlbumCount(); ++album) {
+		const size_t first = m_groups.AlbumAt(album).firstBlock;
+		const size_t end = m_groups.AlbumBlockEnd(album);
+		std::vector<std::vector<CoverLineLook>> looks = CoverLineLooks({ m_coverLineValues.begin() + static_cast<std::ptrdiff_t>(first), m_coverLineValues.begin() + static_cast<std::ptrdiff_t>(end) });
+		for (size_t block = first; block < end; ++block) m_coverLineLooks[block] = std::move(looks[block - first]);
+	}
+	KeepCoverLineFlow();
 }
 
-// Picked lines: a name in a paler colour, and the values lined up after the longest name. A line that gives nothing for
-// this cover is left out, so the lines below move up instead of leaving a gap.
-void PlaylistView::RenderPickedInfoLines(size_t block, const CRect& blockRect, CDCHandle dc) {
-	const size_t item = m_groups.BlockAt(block).firstItem;
+std::string PlaylistView::CoverLineValue(const CoverLine& line, const LineValuePlan& plan, const std::vector<titleformat_object::ptr>& pieceScripts,
+                                         const titleformat_object::ptr& lineScript, size_t first, size_t end, const GroupValues& values,
+                                         std::pair<size_t, std::vector<std::string>>& coverText, bool everyText) const {
+	GroupValueHook hook(&values);
 	pfc::string8_fastalloc text;
-	std::vector<std::string> patternParts;
-	bool patternFormatted = false;
-	struct Shown {
-		std::wstring label;
-		std::string value;
-	};
-	std::vector<Shown> shown;
-	const auto wide = [](const std::string& utf8) { return std::wstring(pfc::stringcvt::string_os_from_utf8(utf8.c_str()).get_ptr()); };
-	for (const InfoLine& line : m_infoLines) {
-		std::string value;
-		if (line.script.is_valid()) {
-			FormatShown(item, line.script, text);
-			value = text.c_str();
-		} else {
-			if (!patternFormatted) {
-				m_playlists->activeplaylist_item_format_title(item, nullptr, text, m_blockScript, nullptr, playback_control::display_level_none);
-				patternParts = PatternLines(text.c_str());
-				patternFormatted = true;
-			}
-			if (line.patternLine >= 0 && static_cast<size_t>(line.patternLine) < patternParts.size()) value = patternParts[static_cast<size_t>(line.patternLine)];
-		}
-		if (!WithoutColorMarks(value).empty()) shown.push_back({ wide(line.label), value });
-	}
+	// A piece can be colour marks alone, which count only in the line they mark (FormatShown).
+	std::string value = LineValueOf(plan, first, end,
+		[&](size_t piece, size_t item) {
+			m_playlists->activeplaylist_item_format_title(item, &hook, text, pieceScripts[piece], nullptr, playback_control::display_level_none);
+			return std::string(text.c_str());
+		},
+		[&](size_t item) {
+			return CoverLineText(line,
+				[&] {
+					FormatShown(item, lineScript, text, &hook);
+					return std::string(text.c_str());
+				},
+				[&]() -> const std::vector<std::string>& {
+					if (coverText.first != item) {
+						m_playlists->activeplaylist_item_format_title(item, &hook, text, m_blockScript, nullptr, playback_control::display_level_none);
+						coverText = { item, PatternLines(text.c_str(), m_coverLines.lineBreak) };
+					}
+					return coverText.second;
+				});
+		}, everyText);
+	if (HasColorMarks(value.c_str()) && WithoutColorMarks(value.c_str()).empty()) value.clear();
+	return value;
+}
 
-	SelectObjectScope fontScope(dc, static_cast<HGDIOBJ>(GetFont()));
-	dc.SetBkMode(TRANSPARENT);
-	const COLORREF textColor = GetSysColorHook(colorText);
-	const COLORREF labelColor = PaintUtils::BlendColor(textColor, GetSysColorHook(colorBackground), 45);
+// Each line on its row, a line's name in a paler colour and the values lined up after the longest name. A line that
+// gives nothing for this cover keeps its row or leaves it to the lines below (CoverLine::takesRow).
+std::vector<PlaylistView::CoverLineRow> PlaylistView::CoverLineRows(size_t block, const CRect& contentRect, CDCHandle dc) const {
+	std::vector<CoverLineRow> rows;
+	if (block >= m_coverLineValues.size()) return rows;
+	const std::vector<std::string>& values = m_coverLineValues[block];
+	const std::vector<CoverLineLook>& looks = m_coverLineLooks[block];
 	int labelWidth = 0;
-	for (const Shown& line : shown) {
-		if (!line.label.empty()) labelWidth = (std::max)(labelWidth, m_text.Width(dc, line.label));
+	for (size_t line = 0; line < values.size() && line < m_coverLines.lines.size(); ++line) {
+		if (!m_coverLines.lines[line].takesRow && WithoutColorMarks(values[line]).empty()) continue;
+		rows.push_back({ line, CRect(), CRect(), LookOfLine(looks, line) == CoverLineLook::Dimmed });
+		if (!m_coverLineLabels[line].empty()) labelWidth = (std::max)(labelWidth, m_text.Width(dc, m_coverLineLabels[line]));
 	}
 	const int rowHeight = GetItemHeight();
 	const int padding = static_cast<int>(GetColumnSpacing());
 	const int valueOffset = labelWidth > 0 ? labelWidth + 2 * padding : 0;
-	CRect lineRect(blockRect.left + padding, blockRect.top, blockRect.right - padding, blockRect.top + rowHeight);
-	for (const Shown& line : shown) {
-		if (lineRect.top >= blockRect.bottom) break;
-		CRect valueRect = lineRect;
-		if (!line.label.empty()) {
+	CRect lineRect(contentRect.left + padding, contentRect.top, contentRect.right - padding, contentRect.top + rowHeight);
+	for (size_t row = 0; row < rows.size(); ++row) {
+		if (lineRect.top >= contentRect.bottom) {
+			rows.resize(row);
+			break;
+		}
+		rows[row].rect = lineRect;
+		rows[row].value = lineRect;
+		if (!m_coverLineLabels[rows[row].line].empty()) rows[row].value.left += valueOffset;
+		lineRect.OffsetRect(0, rowHeight);
+	}
+	return rows;
+}
+
+void PlaylistView::RenderInfoLines(size_t block, const CRect& blockRect, CDCHandle dc) {
+	SelectObjectScope fontScope(dc, static_cast<HGDIOBJ>(GetFont()));
+	dc.SetBkMode(TRANSPARENT);
+	const COLORREF background = GetSysColorHook(colorBackground);
+	const COLORREF plainText = GetSysColorHook(colorText);
+	const COLORREF plainLabel = PaintUtils::BlendColor(plainText, background, 45);
+	for (const CoverLineRow& row : CoverLineRows(block, blockRect, dc)) {
+		const COLORREF textColor = row.dimmed ? PaintUtils::BlendColor(plainText, background, kDimmedCoverLinePercent) : plainText;
+		const COLORREF labelColor = row.dimmed ? PaintUtils::BlendColor(plainLabel, background, kDimmedCoverLinePercent) : plainLabel;
+		const std::wstring& label = m_coverLineLabels[row.line];
+		if (!label.empty()) {
 			dc.SetTextColor(labelColor);
-			m_text.Draw(dc, line.label, lineRect, TextPainter::Align::Left, true);
-			valueRect.left += valueOffset;
+			m_text.Draw(dc, label, row.rect, TextPainter::Align::Left, true);
 		}
 		dc.SetTextColor(textColor);
-		RenderTextParts(line.value.c_str(), valueRect, TextPainter::Align::Left, false, dc);
-		lineRect.OffsetRect(0, rowHeight);
+		if (m_coverLineFlow && m_coverLineFlow->whole && m_coverLineFlow->spot == CoverLineSpot{ block, row.line }) RenderFlowingCoverLine(row, dc);
+		else RenderTextParts(m_coverLineValues[block][row.line].c_str(), row.value, TextPainter::Align::Left, false, dc);
 	}
 }
 
@@ -309,7 +358,9 @@ void PlaylistView::RenderPickedInfoLines(size_t block, const CRect& blockRect, C
 // Without Ctrl the wheel scrolls as usual.
 LRESULT PlaylistView::OnCoverWheel(UINT, WPARAM wheel, LPARAM, BOOL& handled) {
 	const bool ctrl = (GET_KEYSTATE_WPARAM(wheel) & MK_CONTROL) != 0 || GetKeyState(VK_CONTROL) < 0;
-	if (!ctrl) {
+	// A preset that shows the cover text alone has no cover to resize.
+	const bool textAlone = ShowsGroups() && !ShowsCovers();
+	if (!ctrl || textAlone) {
 		handled = FALSE;
 		return 0;
 	}
@@ -320,14 +371,11 @@ LRESULT PlaylistView::OnCoverWheel(UINT, WPARAM wheel, LPARAM, BOOL& handled) {
 	return 0;
 }
 
-// While the columns fill the panel, dragging a track column's divider moves only the border between it
-// and the next column on screen, so the right edge stays at the panel's edge. The header's own change
-// is refused and both widths are set here. The last column's divider is the panel's edge and does not move.
 // A hidden column has no width, so it sits on the divider of the column to its left, and the header hands a drag
 // there to the hidden one. The drag is meant for what the user sees.
 bool PlaylistView::IsHiddenColumn(size_t column) const {
-	if (column == kCoverColumn) return m_ungrouped;
-	if (column == kInfoColumn) return m_ungrouped || m_blockLineCount == 0;
+	if (column == kCoverColumn) return !ShowsCovers();
+	if (column == kInfoColumn) return !ShowsGroups() || m_blockLineCount == 0;
 	return false;
 }
 
@@ -340,12 +388,16 @@ bool PlaylistView::InfoFollowsCover() const {
 
 // A drag of the cover's divider, or of the hidden info column's divider on top of it, sets the cover size.
 bool PlaylistView::IsCoverDrag(size_t column) const {
-	if (m_ungrouped) return false;
+	if (!ShowsCovers()) return false;
 	return column == kCoverColumn || (column == kInfoColumn && IsHiddenColumn(kInfoColumn) && InfoFollowsCover());
 }
 
 int PlaylistView::CoverSize() const {
 	return m_dragCoverSize.value_or(m_settings.coverSize);
+}
+
+WidthAt96Dpi PlaylistView::CoverColumnWidthAt96Dpi() const {
+	return { static_cast<float>(CoverColumnWidth(CoverSize())) };
 }
 
 // The cover column stops at the smallest and the largest cover. While the columns fill the panel, the track columns give
@@ -385,29 +437,34 @@ PlaylistView::TopRow PlaylistView::CurrentTopRow() const {
 	return { row, GetItemOffsetAbs(row) - viewTop };
 }
 
+// Where the view starts so that the row is where it was. The row may start below the top of the view, under its
+// group header, and may have become shorter than the part of it that was above the view.
+int PlaylistView::ViewTopFor(const TopRow& top) const {
+	const size_t row = (std::min)(top.row, GetItemCount() - 1);
+	const int into = std::clamp(-top.offset, -GetGroupHeaderHeight(), (std::max)(0, GetItemHeightCached(row) - 1));
+	return (std::max)(0, GetItemOffsetAbs(row) + into);
+}
+
 // Only the blocks' last rows change height with the cover. The rest of the list's layout is kept, unlike ReloadData,
 // which forgets every height and would let the view jump and the scroll bar come and go while it lays the rows out again.
 // Every last row is measured, so the rows above the view have their true heights, and the row that was at the top of
 // the view goes back there.
 void PlaylistView::ResizeBlocks(TopRow top) {
 	const size_t count = GetItemCount();
-	if (m_ungrouped || count == 0 || count != m_groups.ItemCount()) {
+	if (!ShowsGroups() || count == 0 || count != m_groups.ItemCount()) {
 		OnViewAreaChanged();
 		return;
 	}
 	pfc::bit_array_bittable lastRows(count);
 	for (size_t block = 0; block < m_groups.BlockCount(); ++block) {
-		lastRows.set(m_groups.BlockAt(block).firstItem + m_groups.BlockSize(block) - 1, true);
+		lastRows.set(m_groups.BlockItems(block).second - 1, true);
 	}
 	ReloadItems(lastRows);
-	const size_t row = (std::min)(top.row, count - 1);
-	const int into = std::clamp(-top.offset, 0, (std::max)(0, GetItemHeightCached(row) - 1));
-	OnViewAreaChanged(CPoint(GetViewOrigin().x, GetItemOffsetAbs(row) + into));
+	OnViewAreaChanged(CPoint(GetViewOrigin().x, ViewTopFor(top)));
 }
 
-// Dragging the cover column's divider sets the cover size, as in the Default UI playlist. The size is set when
-// the drag ends, because each new size reads every cover again. The column snaps to the cover,
-// so a width outside the allowed cover sizes springs back to the nearest one.
+// Dragging the cover column's divider sets the cover size. The size is set when the drag ends, because each new size
+// reads every cover again.
 void PlaylistView::ApplyCoverColumnWidth() {
 	const int width = WidthAt96DpiOf(GetSubItemWidth(kCoverColumn));
 	const int size = CoverSizeForColumnWidth(width);

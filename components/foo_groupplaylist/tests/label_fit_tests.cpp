@@ -5,7 +5,7 @@ namespace {
 
 constexpr int kGap = 12;
 
-// "Show track count and length on" with its list box, as on the main preferences page.
+// A check box, "Show track count and length on", with its list box right after it.
 void AShortTranslationPullsTheListBoxToTheCheckBox() {
 	const std::vector<FitBox> boxes = { { 20, 100, 200, 115 }, { 205, 98, 400, 118 } };
 	const FitResult fit = FitLabels(boxes, { { 0, 120 } }, kGap);
@@ -96,9 +96,26 @@ void ShrinksAddUpAlongAChain() {
 	CHECK(fit.leftShift[2] == 50);
 }
 
+// "Language: [list]   Text rendering: [list]": the second label takes the room after the first list, down to the gap.
+void ALabelTooNarrowForItsTextGrowsToTheLeft() {
+	const std::vector<FitBox> boxes = { { 20, 100, 80, 112 }, { 85, 98, 230, 114 }, { 250, 100, 330, 112 }, { 333, 98, 480, 114 } };
+	FitResult fit = FitLabels(boxes, { { 0, 60 }, { 2, 85 } }, kGap);
+	CHECK(fit.leftShift[2] == 5);
+	CHECK(fit.width[2] == 85);
+	CHECK(fit.leftShift[3] == 0);
+	fit = FitLabels(boxes, { { 0, 60 }, { 2, 95 } }, kGap);
+	CHECK(fit.leftShift[2] == 8);
+	CHECK(fit.width[2] == 88);
+	// Nothing before the first label on its row: it has no room to take.
+	fit = FitLabels(boxes, { { 0, 70 }, { 2, 80 } }, kGap);
+	CHECK(fit.leftShift[0] == 0);
+	CHECK(fit.width[0] == 60);
+}
+
 } // namespace
 
 void RunLabelFitTests() {
+	ALabelTooNarrowForItsTextGrowsToTheLeft();
 	AShortTranslationPullsTheListBoxToTheCheckBox();
 	ALongerTranslationLeavesTheRowAlone();
 	EverythingCloselyAfterTheLabelMovesTogether();

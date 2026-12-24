@@ -133,12 +133,6 @@ FB2K_SERVICE_FACTORY(StoreFields);
 
 namespace track_store {
 
-TrackRecord Get(const metadb_handle_ptr& track) {
-	metadb_index_hash hash = 0;
-	if (!g_ready || !Key()->hashHandle(track, hash)) return {};
-	return Read(hash);
-}
-
 void Update(metadb_handle_list_cref tracks, const std::function<bool(TrackRecord&)>& change) {
 	if (!g_ready) return;
 	std::set<metadb_index_hash> seen;

@@ -1,6 +1,6 @@
 # Lists the English interface texts that have no Korean text in components\foo_groupplaylist\src\ui_text.h.
 # It reads the dialog texts in foo_groupplaylist.rc, every text on a code line that calls Tr( or TrW(
-# or ends with "// ui-text", and the field labels in pattern_tools.cpp.
+# or ends with "// ui-text", and the field labels in text\field_list.h.
 # Built-in column names are checked by the unit tests. Exit code 1 means some text is missing.
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,7 @@ function Want([string] $text, [string] $where) {
 }
 
 foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'foo_groupplaylist.rc')) {
-	if ($line -match "^\s*(LTEXT|RTEXT|CTEXT|PUSHBUTTON|DEFPUSHBUTTON|GROUPBOX|AUTOCHECKBOX|CONTROL)\s+$literal") {
+	if ($line -match "^\s*(LTEXT|RTEXT|CTEXT|PUSHBUTTON|DEFPUSHBUTTON|GROUPBOX|AUTOCHECKBOX|AUTORADIOBUTTON|CONTROL)\s+$literal") {
 		if ($Matches[2] -ne 'px') { Want $Matches[2] 'foo_groupplaylist.rc' }
 	}
 }
@@ -31,8 +31,8 @@ foreach ($file in Get-ChildItem $source -Include *.cpp, *.h -Recurse | Where-Obj
 		}
 	}
 }
-foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'preferences\pattern_tools.cpp')) {
-	if ($line -match "^\s*\{ $literal,") { Want $Matches[1] 'pattern_tools.cpp' }
+foreach ($line in Get-Content -Encoding UTF8 (Join-Path $source 'text\field_list.h')) {
+	if ($line -match "^\s*\{ $literal,") { Want $Matches[1] 'field_list.h' }
 }
 
 $missing = @($wanted.Keys | Where-Object { -not $keys.ContainsKey($_) })

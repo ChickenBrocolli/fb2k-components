@@ -9,7 +9,8 @@
 #include <commdlg.h>
 
 #include "columns/column_store.h"
-#include "view/playlist_view.h"
+#include "view/panels.h"
+#include "groups/preset_migration.h"
 #include "groups/preset_store.h"
 #include "ratings/rating_store.h"
 #include "common/settings_file.h"
@@ -103,13 +104,11 @@ std::string ExportSettingsText() {
 	out.AddList("builtInColumnEdits", "builtInColumnEdit", Lines(SerializeBuiltInEdits(LoadBuiltInColumnEdits())));
 	out.Comment("The order of the columns on the Columns page and in the Columns menu: one name per line");
 	out.AddList("columnOrder", "columnName", Lines(SerializeColumnNames(LoadColumnOrder())));
+	out.Comment("Columns that keep their width (\"Keep width\"): one name per line");
+	out.AddList("widthLockedColumns", "widthLockedColumn", Lines(SerializeColumnNames(LoadWidthLockedColumns())));
 
-	out.Comment("Group presets: name, sort, header, cover, flags, labels");
-	out.AddList("groupPresets", "groupPreset", Lines(SerializePresets(LoadGroupPresets())));
-	out.Comment("Info lines picked beside the cover: preset name, then the lines (@ and an item, or a line of the cover pattern)");
-	out.AddList("infoLines", "infoLine", Lines(SerializePresetLists(LoadInfoLineChoices())));
-	out.Comment("Label lines without track count and length: preset name, then the label patterns");
-	out.AddList("hiddenLabelSummaries", "hiddenLabelSummary", Lines(SerializePresetLists(LoadHiddenLabelSummaries())));
+	out.Comment(std::string("Group presets: ") + kPresetLineFields);
+	out.AddList("groupPresetLines", "groupPresetLine", Lines(SerializePresets(LoadPresets())));
 	return out.Text();
 }
 
@@ -150,7 +149,13 @@ ViewSettings SaveAllButViewSettings(const SettingsEntries& entries) {
 	const auto columns = in.List("customColumns", "column");
 	const auto builtInEdits = in.List("builtInColumnEdits", "builtInColumnEdit");
 	const auto columnOrder = in.List("columnOrder", "columnName");
+	const auto widthLocked = in.List("widthLockedColumns", "widthLockedColumn");
 	if (columnOrder) SaveColumnOrder(ParseColumnNames(JoinLines(*columnOrder)));
+	// A file with columns but no locks unlocks every width. The names of columns the file does not have drop out
+	// (ApplyCustomColumns).
+	if (hidden || columns || builtInEdits || columnOrder || widthLocked) {
+		SaveWidthLockedColumns(widthLocked ? ParseColumnNames(JoinLines(*widthLocked)) : std::vector<std::string>());
+	}
 	// Kept as the Columns page would save them: lines for unknown columns, repeats and unchanged columns drop out.
 	if (builtInEdits) {
 		const std::vector<ColumnDef> edited = ApplyBuiltInEdits(BuiltInColumnDefs(), ParseBuiltInEdits(JoinLines(*builtInEdits)));
@@ -165,7 +170,7 @@ ViewSettings SaveAllButViewSettings(const SettingsEntries& entries) {
 		}
 		SaveHiddenBuiltInColumns(names);
 	}
-	if (hidden || columns || builtInEdits || columnOrder) {
+	if (hidden || columns || builtInEdits || columnOrder || widthLocked) {
 		std::vector<ColumnDef> custom = columns ? std::vector<ColumnDef>() : LoadCustomColumnDefs();
 		if (columns) {
 			std::vector<std::string> taken;
@@ -176,23 +181,22 @@ ViewSettings SaveAllButViewSettings(const SettingsEntries& entries) {
 				custom.push_back(def);
 			}
 		}
-		PlaylistView::ApplyCustomColumns(custom, {});
+		ApplyCustomColumns(custom, {});
 	}
 
-	// Group presets: a list needs at least one preset, and a name that is there already is left out.
-	if (const auto lines = in.List("groupPresets", "groupPreset")) {
-		std::vector<GroupPreset> presets;
-		for (const GroupPreset& preset : ParsePresets(JoinLines(*lines))) {
-			if (!FindPresetByName(presets, preset.name)) presets.push_back(preset);
-		}
-		if (!presets.empty()) PlaylistView::ApplyGroupPresets(presets, {});
-	}
-	// After the presets, which drop the choices of presets that are gone.
-	if (const auto lines = in.List("infoLines", "infoLine")) PlaylistView::ApplyInfoLineChoices(ParsePresetLists(JoinLines(*lines)));
-	if (const auto lines = in.List("hiddenLabelSummaries", "hiddenLabelSummary")) PlaylistView::ApplyHiddenLabelSummaries(ParsePresetLists(JoinLines(*lines)));
+	// Group presets: a list needs at least one preset. An older file has them under groupPreset, in the old form, and may
+	// hold the info popup's choices under infoLines, which its presets take.
+	const auto infoLines = in.List("infoLines", "infoLine");
+	const PresetLists pickedInfoLines = infoLines ? ParsePresetLists(JoinLines(*infoLines)) : PresetLists();
+	// Presets whose lines have no right ends of their own show them as the file's track summary setting says, but not on
+	// the label levels its hiddenLabelSummaries name.
+	OldRightEnds oldRightEnds = OldRightEndsOf(view);
+	if (const auto lines = in.List("hiddenLabelSummaries", "hiddenLabelSummary")) oldRightEnds.hiddenLabels = ParsePresetLists(JoinLines(*lines));
+	const auto presets = PresetsOfSettingsFile(in.List("groupPresetLines", "groupPresetLine"), in.List("groupPresets", "groupPreset"), pickedInfoLines,
+		oldRightEnds);
+	if (presets && !presets->empty()) ApplyGroupPresets(*presets, {});
 
-	// A file from before likes had a choice of their own names only ratingStorage, which then set both: the likes
-	// go where that file's choice sent them.
+	// An older file names only ratingStorage, which stood for both: the likes go where that choice sent them.
 	int rating = static_cast<int>(GetRatingStorage());
 	const bool ratingRead = in.Int("ratingStorage", rating, 0, 2);
 	const RatingStorage ratings = static_cast<RatingStorage>(rating);
@@ -201,7 +205,7 @@ ViewSettings SaveAllButViewSettings(const SettingsEntries& entries) {
 		like = static_cast<int>(LikeStorageFor(ratings));
 	}
 	const LikeStorage likes = static_cast<LikeStorage>(like);
-	if (ratings != GetRatingStorage() || likes != GetLikeStorage()) PlaylistView::ApplyRatingStorage(ratings, likes);
+	if (ratings != GetRatingStorage() || likes != GetLikeStorage()) ApplyRatingStorage(ratings, likes);
 	return view;
 }
 
@@ -210,7 +214,7 @@ ViewSettings SaveAllButViewSettings(const SettingsEntries& entries) {
 bool ImportSettingsText(const std::string& text) {
 	const std::optional<SettingsEntries> entries = ParseSettingsText(text);
 	if (!entries) return false;
-	PlaylistView::ApplyViewSettings(SaveAllButViewSettings(*entries));
+	ApplyViewSettings(SaveAllButViewSettings(*entries));
 	return true;
 }
 

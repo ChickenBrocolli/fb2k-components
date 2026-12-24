@@ -4,6 +4,7 @@
 
 // Sorts the whole active playlist, from the largest value down when descending. Ctrl+Z undoes it.
 void PlaylistView::SortPlaylist(const char* pattern, bool descending) {
+	if (!ActivePlaylistAllows(playlist_lock::filter_reorder)) return;
 	m_sorting = true;
 	m_playlists->activeplaylist_undo_backup();
 	if (descending) {
@@ -27,6 +28,11 @@ GUID PlaylistView::ActivePlaylistGuid() const {
 	return playlist == pfc_infinite ? pfc::guid_null : playlists->playlist_get_guid(playlist);
 }
 
+std::string PlaylistView::ActivePlaylistKey() const {
+	const GUID playlist = ActivePlaylistGuid();
+	return playlist == pfc::guid_null ? std::string() : std::string(pfc::print_guid(playlist).c_str());
+}
+
 const char* PlaylistView::SortPattern(const ColumnDef& def) {
 	switch (def.kind) {
 	case ColumnKind::Rating: return RatingReadPattern(GetRatingStorage());
@@ -36,11 +42,13 @@ const char* PlaylistView::SortPattern(const ColumnDef& def) {
 }
 
 // A click on a track column header sorts the playlist by that column. A second click on the same
-// column reverses the order. A click on the leftmost header, above the covers, puts the playlist back
-// in the order of the active preset, as in the original.
+// column reverses the order. A click on the header above the covers puts the playlist back in the order of the preset
+// shown.
 void PlaylistView::OnColumnHeaderClick(t_size listColumn) {
 	// The header reports a drag the panel took over as a click when the button comes up (OnHeaderBeginDrag).
 	if (m_headerDrag != HeaderDrag::None) return;
+	// A playlist that keeps its order shows no arrow either, as nothing was sorted.
+	if (!ActivePlaylistAllows(playlist_lock::filter_reorder)) return;
 	if (listColumn == kCoverColumn) {
 		SortByActivePreset();
 		return;

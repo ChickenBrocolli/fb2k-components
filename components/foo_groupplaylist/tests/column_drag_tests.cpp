@@ -126,7 +126,6 @@ void AMovedColumnSlidesHomeSlowingDown() {
 	CHECK(!slides.Running(150));
 }
 
-// A column moved again while sliding goes on from where it is drawn, so it never jumps.
 void AColumnMovedWhileSlidingGoesOnFromWhereItIs() {
 	ColumnSlides slides(2, 150);
 	slides.Moved(1, 100, 0);

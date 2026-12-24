@@ -4,9 +4,9 @@
 
 namespace {
 
-// The About text in Preferences > Components. The first line follows the component's language.
+// Shown in Preferences > Components.
 std::string AboutText() {
-	std::string text = Tr("Playlist view with grouping and album art for foobar2000 64-bit.");
+	std::string text = Tr("Playlist view with grouping and covers for foobar2000 64-bit.");
 	text +=
 		"\n\n"
 		"Copyright (c) 2026 ChickenBrocolli. Released under the MIT License.\n"
@@ -22,7 +22,7 @@ std::string AboutText() {
 
 } // namespace
 
-DECLARE_COMPONENT_VERSION("GroupPlaylist", "0.12.0", AboutText().c_str());
+DECLARE_COMPONENT_VERSION("GroupPlaylist", "0.13.0", AboutText().c_str());
 
 VALIDATE_COMPONENT_FILENAME("foo_groupplaylist.dll");
 

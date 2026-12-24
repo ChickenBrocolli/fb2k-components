@@ -10,7 +10,7 @@ void SaveCustomColumnDefs(const std::vector<ColumnDef>& defs);
 std::vector<BuiltInColumnEdit> LoadBuiltInColumnEdits();
 void SaveBuiltInColumnEdits(const std::vector<BuiltInColumnEdit>& edits);
 
-// The built-in columns with the user's changes, and the named ones left out of the Columns menu.
+// The built-in columns with the user's changes and showInMenu set.
 std::vector<ColumnDef> SavedBuiltInColumnDefs();
 
 // The names of all columns, built-in and custom, in the order of the Columns page and the Columns menu.
@@ -21,6 +21,10 @@ void SaveColumnOrder(const std::vector<std::string>& names);
 // Every column, built-in with the user's changes and custom, in the user's order (OrderColumnDefs).
 std::vector<ColumnDef> SavedColumnDefs();
 
-// Each built-in column can be left out of the Columns menu. These are their names.
+// The names of the columns whose width is locked (ColumnDef::widthLocked).
+std::vector<std::string> LoadWidthLockedColumns();
+void SaveWidthLockedColumns(const std::vector<std::string>& names);
+
+// The names of the built-in columns left out of the Columns menu.
 std::vector<std::string> LoadHiddenBuiltInColumns();
 void SaveHiddenBuiltInColumns(const std::vector<std::string>& names);

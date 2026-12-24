@@ -84,11 +84,52 @@ void AStoredChoiceIsKept() {
 	CHECK(!UsesOwnTextColor(0, 0x00FF0000));
 }
 
+void SavedHeartsShowAsOneOfThreeLooks() {
+	CHECK(HeartLookOf(LikeStyle::Emoji, false) == HeartLook::Emoji);
+	CHECK(HeartLookOf(LikeStyle::Emoji, true) == HeartLook::Emoji);
+	CHECK(HeartLookOf(LikeStyle::StarColour, false) == HeartLook::StarColour);
+	CHECK(HeartLookOf(LikeStyle::StarColour, true) == HeartLook::OwnColour);
+}
+
+void APickedHeartLookIsTheOneShown() {
+	for (const LikeStyle savedStyle : { LikeStyle::Emoji, LikeStyle::StarColour }) {
+		for (const bool savedOwn : { false, true }) {
+			for (const HeartLook look : { HeartLook::Emoji, HeartLook::StarColour, HeartLook::OwnColour }) {
+				LikeStyle style = savedStyle;
+				bool own = savedOwn;
+				PickHeartLook(look, style, own);
+				CHECK(HeartLookOf(style, own) == look);
+			}
+		}
+	}
+}
+
+// Older settings can hold the emoji together with the hearts' own colour ticked.
+void PickingTheHeartLookShownChangesNothing() {
+	LikeStyle style = LikeStyle::Emoji;
+	bool own = true;
+	PickHeartLook(HeartLook::Emoji, style, own);
+	CHECK(style == LikeStyle::Emoji && own);
+}
+
+// Looked at and put back, the hearts are as they were saved by default, so Apply has nothing to save.
+void GoingBackToTheEmojiGivesTheDefault() {
+	LikeStyle style = LikeStyle::Emoji;
+	bool own = false;
+	PickHeartLook(HeartLook::OwnColour, style, own);
+	PickHeartLook(HeartLook::Emoji, style, own);
+	CHECK(style == LikeStyle::Emoji && !own);
+}
+
 } // namespace
 
 void RunViewSettingsTests() {
 	AnOrangeNobodyChangedFollowsFoobar();
 	AStoredChoiceIsKept();
+	SavedHeartsShowAsOneOfThreeLooks();
+	APickedHeartLookIsTheOneShown();
+	PickingTheHeartLookShownChangesNothing();
+	GoingBackToTheEmojiGivesTheDefault();
 	TheTrackSummaryShowsOnlyWhereItWasPicked();
 	ATrackSummaryTurnedOffShowsNowhere();
 	ACoverSizeInsideTheRangeIsKept();

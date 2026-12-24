@@ -65,8 +65,8 @@ struct EnumField {
 	E (*from)(int);
 };
 
-// Whether a text colour is the user's own. kNeverSaved until saved once, and a settings file from before 0.9.2
-// has the colour but not this; then UsesOwnTextColor decides from the colour, which comes before it in the list.
+// Whether a text colour is the user's own. kNeverSaved until saved once, and an old settings file can have the colour
+// but not this; then UsesOwnTextColor decides from the colour, which must come before it in the list.
 struct OwnColorField {
 	const char* key;
 	uint8_t guidIndex;
@@ -81,9 +81,9 @@ template <typename E> struct IsEnumField<EnumField<E>> : std::true_type {};
 
 } // namespace view_settings_fields
 
-// Calls visit with every field, in the order of a settings file. SettingGuid 15 and 17 to 24 hold settings kept
-// apart from ViewSettings (view_settings.cpp); 27 was a switch of an unreleased build and 39 the stub image switch of
-// 0.11.x, and both stay unused.
+// Calls visit with every field, in the order of a settings file. SettingGuid 15 and 18 to 24 hold settings kept
+// apart from ViewSettings (view_settings.cpp). 17, 27 and 39 are retired: a profile may still hold their old values,
+// which a new setting would read as its own.
 template <typename Visit>
 void VisitViewSettings(Visit&& visit) {
 	using namespace view_settings_fields;
@@ -121,7 +121,6 @@ void VisitViewSettings(Visit&& visit) {
 
 namespace view_settings_fields {
 
-// Whether one setting is the same in both.
 template <typename F>
 bool SameField(const ViewSettings& a, const ViewSettings& b, const F& field) {
 	if constexpr (std::is_same_v<F, FontField>) return std::memcmp(&(a.*field.member), &(b.*field.member), sizeof(LOGFONTW)) == 0;
@@ -130,14 +129,12 @@ bool SameField(const ViewSettings& a, const ViewSettings& b, const F& field) {
 
 } // namespace view_settings_fields
 
-// Whether every setting is the same in both.
 inline bool SameViewSettings(const ViewSettings& a, const ViewSettings& b) {
 	bool same = true;
 	VisitViewSettings([&](const auto& field) { same = same && view_settings_fields::SameField(a, b, field); });
 	return same;
 }
 
-// Whether the settings of one page are the same in both.
 inline bool SameSettings(const ViewSettings& a, const ViewSettings& b, SettingsPage page) {
 	bool same = true;
 	VisitViewSettings([&](const auto& field) {
@@ -146,7 +143,6 @@ inline bool SameSettings(const ViewSettings& a, const ViewSettings& b, SettingsP
 	return same;
 }
 
-// Copies the settings of one page.
 inline void CopySettings(const ViewSettings& from, ViewSettings& to, SettingsPage page) {
 	VisitViewSettings([&](const auto& field) {
 		if (field.page == page) to.*field.member = from.*field.member;
@@ -173,11 +169,8 @@ struct PageViewSettings {
 	ViewSettings fields;
 
 	bool operator==(const PageViewSettings& other) const { return SameSettings(fields, other.fields, Page); }
-	// Puts this page's settings into to.
 	void CopyTo(ViewSettings& to) const { CopySettings(fields, to, Page); }
-	// Takes this page's settings from from.
 	void TakeFrom(const ViewSettings& from) { CopySettings(from, fields, Page); }
-	// TakeChangedSettings for this page.
 	bool TakeChanged(const ViewSettings& saved, const ViewSettings& lastSaved) { return TakeChangedSettings(saved, lastSaved, fields, Page); }
 };
 

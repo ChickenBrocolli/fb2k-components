@@ -12,7 +12,8 @@ constexpr int kDefaultCoverSize = 98;
 constexpr int kMinCoverSize = 48;
 constexpr int kMaxCoverSize = 300;
 
-// The colour of the group header and label text before 0.9.2, as Windows stores it (0x00BBGGRR).
+// The default of the user's own text and star colours, as Windows stores it (0x00BBGGRR). A header or label colour
+// saved as this one counts as never picked (UsesOwnTextColor).
 constexpr std::uint32_t kOrangeTextColor = 0x00227EE6;
 
 // The default of a choice whose absence means something: foobar2000 saves a setting only when it differs from its
@@ -20,14 +21,14 @@ constexpr std::uint32_t kOrangeTextColor = 0x00227EE6;
 constexpr int kNeverSaved = -1;
 
 // Whether the group header or label text uses its own colour rather than foobar2000's highlight colour.
-// saved is the stored choice: 1 or 0, or kNeverSaved when it was never stored. Then the text keeps its own colour only if
-// someone picked one before 0.9.2, so an orange that was never changed starts following foobar2000.
+// saved is the stored choice: 1 or 0, or kNeverSaved when it was never stored, as in versions that had the colour but not
+// the choice. Then the text keeps its own colour only if someone picked one other than the default.
 inline bool UsesOwnTextColor(int saved, std::uint32_t savedColor) {
 	return saved < 0 ? savedColor != kOrangeTextColor : saved != 0;
 }
 
-// Where group headers and label rows show their track count and length, when that is on.
-// The order follows the drop-down list on the Preferences page and the number in a settings file.
+// Which of the group headers and label rows show their track count and length, when that is on
+// (ViewSettings::showTrackSummary). The numbers are saved, so each keeps its meaning.
 enum class TrackSummaryPlace { HeadersAndLabels, Headers, Labels };
 
 // How the Like column draws a liked track: a heart in the star colour (or its own colour), or the red heart emoji.
@@ -37,6 +38,22 @@ constexpr int kLikeStyleCount = 2;
 
 inline LikeStyle LikeStyleFrom(int number) {
 	return number == 1 ? LikeStyle::Emoji : LikeStyle::StarColour;
+}
+
+// The one choice the Ratings and likes page offers for the hearts, in the page's order. It is kept in two settings: the
+// style, and whether the hearts in the star colour take a colour of their own, which the emoji does not heed.
+enum class HeartLook { Emoji, StarColour, OwnColour };
+
+inline HeartLook HeartLookOf(LikeStyle style, bool ownColour) {
+	if (style == LikeStyle::Emoji) return HeartLook::Emoji;
+	return ownColour ? HeartLook::OwnColour : HeartLook::StarColour;
+}
+
+// Picking the look already shown changes nothing, also where an emoji was saved with a colour of its own.
+inline void PickHeartLook(HeartLook look, LikeStyle& style, bool& ownColour) {
+	if (look == HeartLookOf(style, ownColour)) return;
+	style = look == HeartLook::Emoji ? LikeStyle::Emoji : LikeStyle::StarColour;
+	ownColour = look == HeartLook::OwnColour;
 }
 
 // The heart colour offered first when the user turns on their own: the red most players use.

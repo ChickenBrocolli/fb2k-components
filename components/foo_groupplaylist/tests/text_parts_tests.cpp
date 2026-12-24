@@ -13,28 +13,28 @@ void CheckParts(const std::vector<TextPart>& parts, const std::vector<TextPart>&
 }
 
 void ABracketedPartIsDim() {
-	CheckParts(SplitBracketParts("Song (Remastered 2012)"), { { "Song ", false }, { "(Remastered 2012)", true } });
+	CheckParts(SplitTextParts("Song (Remastered 2012)", true), { { "Song ", false }, { "(Remastered 2012)", true } });
 }
 
 void TextAfterTheBracketIsPlainAgain() {
-	CheckParts(SplitBracketParts("A [live] B {x}"), { { "A ", false }, { "[live]", true }, { " B ", false }, { "{x}", true } });
+	CheckParts(SplitTextParts("A [live] B {x}", true), { { "A ", false }, { "[live]", true }, { " B ", false }, { "{x}", true } });
 }
 
 void NestedBracketsStayInOneDimPart() {
-	CheckParts(SplitBracketParts("T (mix (edit)) end"), { { "T ", false }, { "(mix (edit))", true }, { " end", false } });
+	CheckParts(SplitTextParts("T (mix (edit)) end", true), { { "T ", false }, { "(mix (edit))", true }, { " end", false } });
 }
 
 void AnUnclosedBracketDimsTheRest() {
-	CheckParts(SplitBracketParts("T (open"), { { "T ", false }, { "(open", true } });
+	CheckParts(SplitTextParts("T (open", true), { { "T ", false }, { "(open", true } });
 }
 
 void AStrayClosingBracketIsPlain() {
-	CheckParts(SplitBracketParts("a) b"), { { "a) b", false } });
+	CheckParts(SplitTextParts("a) b", true), { { "a) b", false } });
 }
 
 void TextWithoutBracketsIsOnePlainPart() {
-	CheckParts(SplitBracketParts("Plain"), { { "Plain", false } });
-	CHECK(SplitBracketParts("").empty());
+	CheckParts(SplitTextParts("Plain", true), { { "Plain", false } });
+	CHECK(SplitTextParts("", true).empty());
 	CHECK(!HasBracket("Plain"));
 	CHECK(HasBracket("x [y]"));
 }
@@ -47,7 +47,7 @@ void AMarkShadesTheTextAfterIt() {
 	CheckParts(SplitTextParts("a" + D + "dim" + B + "b" + B + "hi" + D, false), { { "a" }, { "dim", false, -1 }, { "b" }, { "hi", false, 1 } });
 }
 
-// As the Default UI showed in 2.26: three steps each way, counted further.
+// As in the Default UI of foobar2000 2.26.
 void StepsStopAtThreeButKeepCounting() {
 	CheckParts(SplitTextParts("a" + D + D + D + D + "x" + B + "y" + B + "z", false), { { "a" }, { "xy", false, -3 }, { "z", false, -2 } });
 	CheckParts(SplitTextParts(B + B + B + B + "x" + D + "y", false), { { "xy", false, 3 } });

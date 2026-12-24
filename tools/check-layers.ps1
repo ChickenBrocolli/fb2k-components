@@ -12,12 +12,13 @@ $below = @{
 	'scrolling'   = @()
 	'controls'    = @()
 	'columns'     = @('common')
-	'groups'      = @('common')
+	'groups'      = @('common', 'text')
 	'settings'    = @('common', 'scrolling')
 	'ratings'     = @('common', 'scrolling', 'settings')
 	'language'    = @('common', 'text', 'columns')
 	'view'        = @('common', 'text', 'scrolling', 'controls', 'columns', 'groups', 'settings', 'ratings', 'language')
-	'preferences' = @('common', 'text', 'scrolling', 'controls', 'columns', 'groups', 'settings', 'ratings', 'language', 'view')
+	'preset_editor' = @('common', 'text', 'scrolling', 'controls', 'columns', 'groups', 'settings', 'ratings', 'language', 'view')
+	'preferences' = @('common', 'text', 'scrolling', 'controls', 'columns', 'groups', 'settings', 'ratings', 'language', 'view', 'preset_editor')
 }
 
 $problems = @()

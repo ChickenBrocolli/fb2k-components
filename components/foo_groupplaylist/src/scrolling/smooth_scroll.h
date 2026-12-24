@@ -35,11 +35,10 @@ private:
 class SmoothScrollHelper {
 public:
 	using CurrentPositionFunc = std::function<int()>;
-	using ClampPositionFunc = std::function<int(int position)>;
 	using HandleScrollFunc = std::function<void(int newPosition)>;
 
 	SmoothScrollHelper(HWND wnd, UINT messageId, UINT_PTR timerId, CurrentPositionFunc currentPosition,
-		ClampPositionFunc clampPosition, HandleScrollFunc handleScroll);
+		HandleScrollFunc handleScroll);
 	~SmoothScrollHelper() { ShutDown(); }
 
 	// Pushes the view by delta pixels with these numbers, adding to the coasting that is running.
@@ -66,7 +65,6 @@ private:
 	UINT m_messageId;
 	UINT_PTR m_timerId;
 	CurrentPositionFunc m_currentPosition;
-	ClampPositionFunc m_clampPosition;
 	HandleScrollFunc m_handleScroll;
 	std::optional<smooth_scroll::Momentum> m_momentum;
 	smooth_scroll::WheelHistory m_wheelHistory;

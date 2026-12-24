@@ -75,7 +75,7 @@ HBITMAP LoadCover(const metadb_handle_ptr& track, int sizePixels) {
 
 } // namespace
 
-CoverCache::CoverCache(std::function<void()> onCoverReady) : m_onCoverReady(std::move(onCoverReady)) {}
+CoverCache::CoverCache(std::function<void(const std::string& path)> onCoverReady) : m_onCoverReady(std::move(onCoverReady)) {}
 
 CoverCache::~CoverCache() {
 	*m_alive = false;
@@ -117,8 +117,7 @@ std::optional<SIZE> CoverCache::LoadedPictureSize(const std::string& path, int s
 	return SIZE{ MulDiv(dimensions.bmWidth, sizePixels, nearest->sizePixels), MulDiv(dimensions.bmHeight, sizePixels, nearest->sizePixels) };
 }
 
-// Whether a load of the file at some size finished without a cover. One at the new size may still be loading, as
-// while the cover size changes; the stub stays meanwhile.
+// Whether a load of the file at any size finished without a cover, so the stub image stays while another size loads.
 bool CoverCache::KnownWithoutCover(const std::string& path) const {
 	const std::string prefix = path + '|';
 	for (auto entry = m_entries.lower_bound(prefix); entry != m_entries.end() && entry->first.compare(0, prefix.size(), prefix) == 0; ++entry) {
@@ -177,7 +176,6 @@ void CoverCache::Forget(const metadb_handle_ptr& track) {
 	}
 }
 
-// Loads still running finish into no entry and throw their images away, as after Forget.
 void CoverCache::Clear() {
 	m_entries.clear();
 }
@@ -193,7 +191,7 @@ void CoverCache::FinishLoad(const std::string& key, HBITMAP bitmap) {
 	if (!NearestLoadedSize(path, found->second.sizePixels).bitmap) found->second.arrivedMs = SteadyNowMs();
 	found->second.loading = false;
 	if (bitmap) found->second.bitmap.Attach(bitmap);
-	m_onCoverReady();
+	m_onCoverReady(path == kStubPath ? std::string() : path);
 }
 
 // Entries still loading are kept, so a finished load always finds its entry or was evicted on purpose.

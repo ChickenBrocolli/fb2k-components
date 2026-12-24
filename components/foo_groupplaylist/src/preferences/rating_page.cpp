@@ -6,7 +6,8 @@
 #include <helpers/atl-misc.h>
 #include <helpers/DarkMode.h>
 
-#include "view/playlist_view.h"
+#include "controls/ui_kit.h"
+#include "view/panels.h"
 #include "settings/preferences_pages.h"
 #include "ratings/rating_store.h"
 #include "resource.h"
@@ -31,8 +32,8 @@ struct RatingValues {
 	void CopyTo(ViewSettings& to) const { view.CopyTo(to); }
 };
 
-// The rating choices in the order the list shows them, the same order as the like choices. The saved numbers of
-// RatingStorage stay as they were, so only the list's order differs from them.
+// The rating choices in the order the list shows them, the same order as the like choices. RatingStorage's own numbers are
+// saved settings, so they cannot follow this order.
 constexpr RatingStorage kRatingChoices[] = { RatingStorage::Statistics, RatingStorage::FileTags, RatingStorage::Both };
 
 int RatingChoiceOf(RatingStorage storage) {
@@ -44,11 +45,6 @@ int RatingChoiceOf(RatingStorage storage) {
 
 RatingValues SavedRatingValues() {
 	return RatingValues::From(LoadViewSettings(), GetRatingStorage(), GetLikeStorage());
-}
-
-COLORREF FoobarHighlightColor() {
-	const ui_config_manager::ptr colors = ui_config_manager::tryGet();
-	return colors.is_valid() ? colors->getSysColor(COLOR_HOTLIGHT) : GetSysColor(COLOR_HOTLIGHT);
 }
 
 class RatingDialog : public CDialogImpl<RatingDialog>, public preferences_page_instance {
@@ -80,10 +76,10 @@ public:
 
 	// Only this page's part is saved; the other pages' unapplied edits stay unapplied and still show.
 	void apply() override {
-		if (m_values.storage != GetRatingStorage() || m_values.likes != GetLikeStorage()) PlaylistView::ApplyRatingStorage(m_values.storage, m_values.likes);
+		if (m_values.storage != GetRatingStorage() || m_values.likes != GetLikeStorage()) ApplyRatingStorage(m_values.storage, m_values.likes);
 		ViewSettings view = LoadViewSettings();
 		m_values.CopyTo(view);
-		PlaylistView::ApplyViewSettings(view);
+		ApplyViewSettings(view);
 		m_callback->on_state_changed();
 	}
 
@@ -101,10 +97,8 @@ public:
 		MSG_WM_DRAWITEM(OnDrawItem)
 		COMMAND_HANDLER_EX(IDC_PREF_RATING, CBN_SELCHANGE, OnStorageChanged)
 		COMMAND_HANDLER_EX(IDC_PREF_LIKE_STORAGE, CBN_SELCHANGE, OnStorageChanged)
-		COMMAND_ID_HANDLER_EX(IDC_PREF_STAR_COLOR_CUSTOM, OnCheckChanged)
-		COMMAND_ID_HANDLER_EX(IDC_LIKE_COLOR_CUSTOM, OnCheckChanged)
-		COMMAND_ID_HANDLER_EX(IDC_LIKE_STYLE_ACCENT, OnCheckChanged)
-		COMMAND_ID_HANDLER_EX(IDC_LIKE_STYLE_EMOJI, OnCheckChanged)
+		COMMAND_ID_HANDLER_EX(IDC_PREF_STAR_COLOR_CUSTOM, OnOwnStarColor)
+		COMMAND_RANGE_HANDLER_EX(IDC_LIKE_LOOK_EMOJI, IDC_LIKE_LOOK_OWN_COLOR, OnHeartLook)
 		COMMAND_ID_HANDLER_EX(IDC_PREF_STAR_COLOR, OnChooseColor)
 		COMMAND_ID_HANDLER_EX(IDC_LIKE_COLOR, OnChooseColor)
 	END_MSG_MAP()
@@ -112,21 +106,30 @@ public:
 private:
 	BOOL OnInitDialog(CWindow, LPARAM) {
 		m_dark.AddDialogWithControls(*this);
-		m_texts.Translate(*this);
+		m_texts.Translate(*this, [this] {
+			FillChoices();
+			ShowValues();
+		});
+		FillChoices();
+		ShowValues();
+		m_previewing = true;
+		return FALSE;
+	}
+
+	void FillChoices() {
 		// The order of kRatingChoices: the store first, then file tags, then both, as for likes. Without Playback
 		// Statistics ratings use the file tags whatever is picked (rating_store.h), and the first choice says why.
 		CComboBox storage(GetDlgItem(IDC_PREF_RATING));
+		storage.ResetContent();
 		storage.AddString(TrW(IsPlaybackStatisticsInstalled() ? "Playback Statistics" : "Playback Statistics (not installed)").c_str());
 		storage.AddString(TrW("File tags").c_str());
 		storage.AddString(TrW("Both").c_str());
 		// Likes have their own choice: Playback Statistics has none. The order follows LikeStorage.
 		CComboBox likes(GetDlgItem(IDC_PREF_LIKE_STORAGE));
+		likes.ResetContent();
 		likes.AddString(TrW("GroupPlaylist store").c_str());
 		likes.AddString(TrW("File tags").c_str());
 		likes.AddString(TrW("Both").c_str());
-		ShowValues();
-		m_previewing = true;
-		return FALSE;
 	}
 
 	// Not applied: the panels show the saved settings again.
@@ -141,18 +144,15 @@ private:
 		CComboBox(GetDlgItem(IDC_PREF_RATING)).SetCurSel(RatingChoiceOf(m_values.storage));
 		CComboBox(GetDlgItem(IDC_PREF_LIKE_STORAGE)).SetCurSel(static_cast<int>(m_values.likes));
 		CheckDlgButton(IDC_PREF_STAR_COLOR_CUSTOM, m_values.view.fields.customStarColor ? BST_CHECKED : BST_UNCHECKED);
-		CheckRadioButton(IDC_LIKE_STYLE_ACCENT, IDC_LIKE_STYLE_EMOJI, m_values.view.fields.likeStyle == LikeStyle::Emoji ? IDC_LIKE_STYLE_EMOJI : IDC_LIKE_STYLE_ACCENT);
-		CheckDlgButton(IDC_LIKE_COLOR_CUSTOM, m_values.view.fields.customLikeColor ? BST_CHECKED : BST_UNCHECKED);
+		CheckRadioButton(IDC_LIKE_LOOK_EMOJI, IDC_LIKE_LOOK_OWN_COLOR, IDC_LIKE_LOOK_EMOJI + static_cast<int>(ShownHeartLook()));
 		ShowEnabled();
 	}
 
-	// The emoji heart has its own colour, so the heart colour only applies to the hearts in the star colour.
+	HeartLook ShownHeartLook() const { return HeartLookOf(m_values.view.fields.likeStyle, m_values.view.fields.customLikeColor); }
+
 	void ShowEnabled() {
-		const bool emoji = m_values.view.fields.likeStyle == LikeStyle::Emoji;
 		GetDlgItem(IDC_PREF_STAR_COLOR).EnableWindow(m_values.view.fields.customStarColor);
-		GetDlgItem(IDC_LIKE_COLOR_CUSTOM).EnableWindow(!emoji);
-		GetDlgItem(IDC_LIKE_SWATCH).EnableWindow(!emoji);
-		GetDlgItem(IDC_LIKE_COLOR).EnableWindow(!emoji && m_values.view.fields.customLikeColor);
+		GetDlgItem(IDC_LIKE_COLOR).EnableWindow(ShownHeartLook() == HeartLook::OwnColour);
 		GetDlgItem(IDC_PREF_STAR_SWATCH).Invalidate();
 		GetDlgItem(IDC_LIKE_SWATCH).Invalidate();
 	}
@@ -163,7 +163,7 @@ private:
 		m_callback->on_state_changed();
 	}
 
-	// Where ratings and likes are kept changes the columns' patterns, so it waits for Apply, as on the main page before.
+	// Where ratings and likes are kept changes the columns' patterns, so it waits for Apply.
 	void OnStorageChanged(UINT, int id, CWindow) {
 		const int index = CComboBox(GetDlgItem(id)).GetCurSel();
 		if (index >= 0 && index < static_cast<int>(std::size(kRatingChoices)) && id == IDC_PREF_RATING) m_values.storage = kRatingChoices[index];
@@ -171,14 +171,13 @@ private:
 		m_callback->on_state_changed();
 	}
 
-	void OnCheckChanged(UINT, int id, CWindow) {
-		const bool checked = IsDlgButtonChecked(id) == BST_CHECKED;
-		switch (id) {
-		case IDC_PREF_STAR_COLOR_CUSTOM: m_values.view.fields.customStarColor = checked; break;
-		case IDC_LIKE_COLOR_CUSTOM: m_values.view.fields.customLikeColor = checked; break;
-		case IDC_LIKE_STYLE_ACCENT: if (checked) m_values.view.fields.likeStyle = LikeStyle::StarColour; break;
-		case IDC_LIKE_STYLE_EMOJI: if (checked) m_values.view.fields.likeStyle = LikeStyle::Emoji; break;
-		}
+	void OnOwnStarColor(UINT, int id, CWindow) {
+		m_values.view.fields.customStarColor = IsDlgButtonChecked(id) == BST_CHECKED;
+		Changed();
+	}
+
+	void OnHeartLook(UINT, int id, CWindow) {
+		PickHeartLook(static_cast<HeartLook>(id - IDC_LIKE_LOOK_EMOJI), m_values.view.fields.likeStyle, m_values.view.fields.customLikeColor);
 		Changed();
 	}
 
@@ -195,18 +194,24 @@ private:
 		Changed();
 	}
 
-	// Each swatch shows the colour in use: the star colour follows foobar2000's highlight colour without its own,
-	// and the heart colour follows the star colour.
+	// The stars' swatch shows the colour in use, foobar2000's highlight colour without their own. The heart's shows its own
+	// colour, faded while another look is picked. It is not disabled: libPPUI draws a disabled static control itself in
+	// dark mode, and never asks for this.
 	void OnDrawItem(int id, LPDRAWITEMSTRUCT item) {
 		if (id != IDC_PREF_STAR_SWATCH && id != IDC_LIKE_SWATCH) {
 			SetMsgHandled(FALSE);
 			return;
 		}
 		const COLORREF star = m_values.view.fields.customStarColor ? m_values.view.fields.starColor : FoobarHighlightColor();
-		const COLORREF color = id == IDC_PREF_STAR_SWATCH ? star : m_values.view.fields.customLikeColor ? m_values.view.fields.likeColor : star;
+		const COLORREF color = id == IDC_PREF_STAR_SWATCH ? star : m_values.view.fields.likeColor;
+		const bool faded = id == IDC_LIKE_SWATCH && ShownHeartLook() != HeartLook::OwnColour;
+		const double share = faded ? kDisabledShare : 1.0;
+		const COLORREF behind = DialogTextBackground(item->hwndItem);
 		CDCHandle dc(item->hDC);
-		dc.FillSolidRect(&item->rcItem, color);
-		dc.FrameRect(&item->rcItem, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
+		dc.FillSolidRect(&item->rcItem, BlendColor(RGB(128, 128, 128), behind, share));
+		CRect inside(item->rcItem);
+		inside.DeflateRect(1, 1);
+		dc.FillSolidRect(inside, BlendColor(color, behind, share));
 	}
 
 	const preferences_page_callback::ptr m_callback;

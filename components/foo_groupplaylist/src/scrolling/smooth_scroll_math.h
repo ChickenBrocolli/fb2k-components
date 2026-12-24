@@ -86,8 +86,8 @@ inline bool MomentumDone(const Momentum& momentum) {
 }
 
 // How many display refreshes the timing thread waits out before the next frame: only the whole refreshes that painting
-// takes longer than. (ui_helpers skips already at half a refresh; on a laptop whose frames take 9 ms at 60 Hz that
-// halved the frame rate.)
+// takes longer than. (ui_helpers skips already at half a refresh, which halves the frame rate when a frame takes 9 ms
+// at 60 Hz.)
 inline int RefreshesToSkip(double averagePaintMs, double shortestRefreshMs) {
 	return (std::max)(0, static_cast<int>(averagePaintMs / shortestRefreshMs));
 }

@@ -90,7 +90,6 @@ bool RunContextCommand(metadb_handle_ptr track, const std::vector<const char*>& 
 }
 
 // The Playback Statistics component offers no programming interface for ratings, only its context menu commands.
-// Script playlists (JS Smooth Playlist, JSPlaylist) rate through the same commands.
 void WriteRatingToPlaybackStatistics(metadb_handle_ptr track, int rating) {
 	const std::string value = rating > 0 ? std::to_string(rating) : std::string("<not set>");
 	if (RunContextCommand(track, { "Playback Statistics", "Rating", value.c_str() })) return;
@@ -129,9 +128,9 @@ void SetStorageChoices(RatingStorage ratings, LikeStorage likes) {
 	cfg_ratingStorage = static_cast<int>(ratings);
 }
 
-// foobar2000 saves a setting only when it differs from its default. Before the store, the default was File tags, so a
-// profile that rated in file tags has no saved choice, and would read the new default. A panel saved by an earlier
-// GroupPlaylist shows that the profile is such a one; then File tags is saved as its choice. Decided once.
+// foobar2000 saves a setting only when it differs from its default. In early versions the default was File tags, so a
+// profile that rates in file tags has no saved choice and would read today's default. A saved panel shows that the
+// profile is an old one; then File tags is saved as its choice.
 void SettleRatingStorage(bool panelSavedBefore) {
 	if (cfg_ratingStorageSettled) return;
 	cfg_ratingStorageSettled = true;
@@ -153,7 +152,6 @@ bool IsPlaybackStatisticsInstalled() {
 	return installed;
 }
 
-// Ratings need Playback Statistics for anything but the file's tag.
 static RatingStorage RatingStorageInUse(RatingStorage storage) {
 	return IsPlaybackStatisticsInstalled() ? storage : RatingStorage::FileTags;
 }

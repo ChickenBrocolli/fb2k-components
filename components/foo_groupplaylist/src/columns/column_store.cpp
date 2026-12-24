@@ -20,6 +20,10 @@ constexpr GUID guid_column_order = { 0x5d0c7a3e, 0x92b4, 0x4e17, { 0xa6, 0x38, 0
 
 cfg_string cfg_columnOrder(guid_column_order, "");
 
+constexpr GUID guid_width_locked_columns = { 0x35220a9c, 0x7b42, 0x4433, { 0x88, 0x21, 0xc3, 0xc6, 0x67, 0x28, 0x84, 0x97 } };
+
+cfg_string cfg_widthLockedColumns(guid_width_locked_columns, "");
+
 } // namespace
 
 std::vector<ColumnDef> LoadCustomColumnDefs() {
@@ -60,8 +64,18 @@ void SaveColumnOrder(const std::vector<std::string>& names) {
 	cfg_columnOrder = SerializeColumnNames(names).c_str();
 }
 
+std::vector<std::string> LoadWidthLockedColumns() {
+	return ParseColumnNames(cfg_widthLockedColumns.get().c_str());
+}
+
+void SaveWidthLockedColumns(const std::vector<std::string>& names) {
+	cfg_widthLockedColumns = SerializeColumnNames(names).c_str();
+}
+
 std::vector<ColumnDef> SavedColumnDefs() {
 	std::vector<ColumnDef> defs = SavedBuiltInColumnDefs();
 	for (ColumnDef& def : LoadCustomColumnDefs()) defs.push_back(std::move(def));
+	const std::vector<std::string> locked = LoadWidthLockedColumns();
+	for (ColumnDef& def : defs) def.widthLocked = std::find(locked.begin(), locked.end(), def.name) != locked.end();
 	return OrderColumnDefs(defs, LoadColumnOrder());
 }

@@ -4,22 +4,40 @@
 #include <utility>
 #include <vector>
 
-// The list at the top of the Columns and Groups preferences pages. One row per item, with a check box
+// The list at the top of the Columns preferences page. One row per item, with a check box
 // that says whether the item is listed in the panel header's menu.
 //
 // Attach after the dark mode hooks are added: they replace the dialog's list view with their own list,
 // which takes the same messages.
 class CheckedList {
 public:
-	// One column per pair of title and share of the list's width in percent.
-	void Attach(HWND list, const std::vector<std::pair<const wchar_t*, int>>& columns) {
+	// One column per title. The column wide takes the width the others leave; those are as wide as their longest text.
+	void Attach(HWND list, const std::vector<std::wstring>& titles, int wide) {
 		m_list = list;
+		m_titles = titles;
+		m_wide = wide;
 		m_list.SetExtendedListViewStyle(LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
-		CRect client;
-		m_list.GetClientRect(&client);
-		const int width = client.Width() - GetSystemMetrics(SM_CXVSCROLL);
 		int index = 0;
-		for (const auto& column : columns) m_list.InsertColumn(index++, column.first, LVCFMT_LEFT, width * column.second / 100);
+		for (const std::wstring& title : titles) m_list.InsertColumn(index++, title.c_str(), LVCFMT_LEFT, 0);
+	}
+
+	// Makes the list as tall as this many rows under its titles. It takes a row to measure.
+	void SetTitles(const std::vector<std::wstring>& titles) {
+		for (size_t index = 0; index < titles.size(); ++index) {
+			LVCOLUMN column = { LVCF_TEXT };
+			column.pszText = const_cast<wchar_t*>(titles[index].c_str());
+			m_list.SetColumn(static_cast<int>(index), &column);
+		}
+	}
+
+	void ShowRows(int count) {
+		CRect row, header, window, client;
+		if (!m_list.GetItemRect(0, row, LVIR_BOUNDS)) return;
+		m_list.GetHeader().GetWindowRect(header);
+		m_list.GetWindowRect(window);
+		m_list.GetClientRect(client);
+		const int frame = window.Height() - client.Height();
+		m_list.SetWindowPos(nullptr, 0, 0, window.Width(), frame + header.Height() + count * row.Height(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 
 	// Each row is its column texts. Notifications sent while filling are not reported to the page.
@@ -35,6 +53,7 @@ public:
 			}
 			m_list.SetCheckState(index, checks[row] ? TRUE : FALSE);
 		}
+		if (!rows.empty()) FitColumns();
 		if (!rows.empty()) Select((std::max)(0, (std::min)(select, static_cast<int>(rows.size()) - 1)));
 		m_list.SetRedraw(TRUE);
 		m_list.Invalidate();
@@ -43,6 +62,12 @@ public:
 
 	void SetText(int row, int column, const std::string& text) {
 		m_list.SetItemText(row, column, Wide(text).c_str());
+		if (column == m_wide || m_list.GetColumnWidth(column) == FittingWidth(column)) return;
+		// The columns change one after another; in between, the list would show a scroll bar.
+		m_list.SetRedraw(FALSE);
+		FitColumns();
+		m_list.SetRedraw(TRUE);
+		m_list.Invalidate();
 	}
 
 	// -1 when no row is selected.
@@ -77,7 +102,36 @@ public:
 	}
 
 private:
+	// As wide as the column's title and texts need. The list has a row.
+	int FittingWidth(int column) const {
+		CRect item, client;
+		m_list.GetItemRect(0, item, LVIR_BOUNDS);
+		m_list.GetClientRect(client);
+		CClientDC screen(nullptr);
+		// Room beside a text: the list keeps 4 pixels at 96 DPI free of it on each side, and as much more shows that it ends.
+		const int room = MulDiv(8, screen.GetDeviceCaps(LOGPIXELSX), 96);
+		int width = m_list.GetStringWidth(m_titles[column].c_str());
+		for (int row = 0; row < m_list.GetItemCount(); ++row) {
+			CString text;
+			m_list.GetItemText(row, column, text);
+			width = (std::max)(width, m_list.GetStringWidth(text));
+		}
+		// The check box is a square as tall as the row, before the first column's text.
+		if (column == 0) width += item.Height();
+		// A very long name does not push the others out.
+		return (std::min)(width + 2 * room, client.Width() / 2);
+	}
+
+	void FitColumns() {
+		for (int column = 0; column < static_cast<int>(m_titles.size()); ++column) {
+			if (column != m_wide) m_list.SetColumnWidth(column, FittingWidth(column));
+		}
+		m_list.SetColumnWidth(m_wide, LVSCW_AUTOSIZE_USEHEADER);
+	}
+
 	CListViewCtrl m_list;
+	std::vector<std::wstring> m_titles;
+	int m_wide = 0;
 	bool m_filling = false;
 };
 

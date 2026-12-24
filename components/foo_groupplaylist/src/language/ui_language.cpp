@@ -1,5 +1,8 @@
 #include "stdafx.h"
 
+#include <algorithm>
+#include <vector>
+
 #include "columns/column_def.h"
 #include "text/label_fit.h"
 #include "language/ui_language.h"
@@ -13,6 +16,12 @@ bool WindowsIsKorean() {
 	return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_KOREAN;
 }
 
+// Every DialogTexts there is. Main thread only, as the dialogs are.
+std::vector<DialogTexts*>& OpenDialogTexts() {
+	static std::vector<DialogTexts*> texts;
+	return texts;
+}
+
 } // namespace
 
 UiLanguage GetUiLanguage() {
@@ -22,7 +31,24 @@ UiLanguage GetUiLanguage() {
 }
 
 void SetUiLanguage(UiLanguage language) {
+	const bool wasKorean = IsKoreanUi();
 	cfg_uiLanguage = static_cast<int>(language);
+	if (IsKoreanUi() == wasKorean) return;
+	// A copy: what a dialog does about the new language may open or close another.
+	for (DialogTexts* texts : std::vector<DialogTexts*>(OpenDialogTexts())) {
+		const std::vector<DialogTexts*>& open = OpenDialogTexts();
+		if (std::find(open.begin(), open.end(), texts) == open.end() || !::IsWindow(texts->m_dialog)) continue;
+		texts->Retranslate();
+		if (texts->m_languageChanged) texts->m_languageChanged();
+	}
+}
+
+DialogTexts::DialogTexts() {
+	OpenDialogTexts().push_back(this);
+}
+
+DialogTexts::~DialogTexts() {
+	std::erase(OpenDialogTexts(), this);
 }
 
 bool IsKoreanUi() {
@@ -124,8 +150,9 @@ int NeededWidth(HWND window, bool checkBox) {
 
 } // namespace
 
-void DialogTexts::Translate(HWND dialog) {
+void DialogTexts::Translate(HWND dialog, std::function<void()> languageChanged) {
 	m_dialog = dialog;
+	m_languageChanged = std::move(languageChanged);
 	m_controls.clear();
 	for (HWND child = ::GetWindow(dialog, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT)) {
 		if (IsGroupBox(child)) {
@@ -189,7 +216,14 @@ void DialogTexts::FitLabels() {
 	const FitResult fit = ::FitLabels(boxes, labels, gap.right);
 	for (size_t b = 0; b < boxes.size(); ++b) {
 		const FitBox& box = boxes[b];
-		::SetWindowPos(m_controls[controlOf[b]].window, nullptr, box.left - fit.leftShift[b], box.top, fit.width[b], box.Height(),
-			SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		const HWND window = m_controls[controlOf[b]].window;
+		RECT before = {};
+		::GetWindowRect(window, &before);
+		::MapWindowPoints(HWND_DESKTOP, m_dialog, reinterpret_cast<POINT*>(&before), 2);
+		const RECT after = { box.left - fit.leftShift[b], box.top, box.left - fit.leftShift[b] + fit.width[b], box.bottom };
+		if (::EqualRect(&before, &after)) continue;
+		::SetWindowPos(window, nullptr, after.left, after.top, fit.width[b], box.Height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+		// A static text made wider draws only the part that is new, over what the control that stood there left behind.
+		::InvalidateRect(window, nullptr, TRUE);
 	}
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 // Width math for "Auto-size columns": the track columns together fill the panel, keeping their proportions.
@@ -24,6 +25,52 @@ inline std::vector<int> FitColumnWidths(const std::vector<float>& weights, int a
 		const int edge = index + 1 == weights.size() ? available : static_cast<int>(std::lround(end));
 		widths[index] = edge - placed;
 		placed = edge;
+	}
+	return widths;
+}
+
+// FitColumnWidths with locked columns, whose width is given (locked): they keep it, and the others share what is left
+// by their weights. Then the others get no narrower than minimum; where even that does not fit, the widths add up to
+// more than available, and the columns run past the panel's right edge. When every column is locked, the room they
+// leave stays empty. Without a locked column it is FitColumnWidths, which may leave a column no width.
+inline std::vector<int> FitColumnWidths(const std::vector<float>& weights, const std::vector<std::optional<int>>& locked, int available, int minimum) {
+	if (locked.size() != weights.size() || std::none_of(locked.begin(), locked.end(), [](const std::optional<int>& width) { return width.has_value(); })) {
+		return FitColumnWidths(weights, available);
+	}
+	std::vector<int> widths(weights.size(), 0);
+	int rest = available;
+	for (size_t index = 0; index < weights.size(); ++index) {
+		if (!locked[index]) continue;
+		widths[index] = (std::max)(0, *locked[index]);
+		rest -= widths[index];
+	}
+	// A column whose share falls below minimum is held there, and the others share again what that leaves.
+	const int floor = (std::max)(0, minimum);
+	std::vector<bool> held(weights.size(), false);
+	for (bool again = true; again;) {
+		again = false;
+		std::vector<size_t> sharing;
+		std::vector<float> shares;
+		int room = rest;
+		for (size_t index = 0; index < weights.size(); ++index) {
+			if (locked[index]) continue;
+			if (held[index]) {
+				widths[index] = floor;
+				room -= floor;
+			} else {
+				sharing.push_back(index);
+				shares.push_back(weights[index]);
+			}
+		}
+		const std::vector<int> fitted = FitColumnWidths(shares, room);
+		for (size_t index = 0; index < sharing.size(); ++index) {
+			if (fitted[index] < floor) {
+				held[sharing[index]] = true;
+				again = true;
+			} else {
+				widths[sharing[index]] = fitted[index];
+			}
+		}
 	}
 	return widths;
 }
@@ -66,23 +113,39 @@ struct PushFeel {
 // always add up to the same total.
 // widths are those at the start of the drag and delta is how far the edge has moved since, so dragging back gives
 // every column its width back, the last one squeezed first, and passes the same catches.
+// A locked column (locked, empty for none) neither gives nor takes: the edge moves the unlocked columns beyond it, and
+// stops when none can. Only the column whose own edge it is, left of it, changes anyway.
 inline std::vector<int> PushDivider(const std::vector<int>& widths, const std::vector<int>& fits, const std::vector<bool>& fixedContent,
-	size_t divider, int delta, const PushFeel& feel) {
+	size_t divider, int delta, const PushFeel& feel, const std::vector<bool>& locked = {}) {
 	std::vector<int> result = widths;
 	if (divider + 1 >= widths.size() || fits.size() != widths.size() || fixedContent.size() != widths.size() || delta == 0) return result;
+	if (!locked.empty() && locked.size() != widths.size()) return result;
+	const auto movable = [&](size_t column) { return column == divider || locked.empty() || !locked[column]; };
+	// The column that takes the space: the dragged one, or the nearest unlocked one right of the edge.
+	size_t taker = divider;
+	if (delta < 0) {
+		taker = divider + 1;
+		while (taker < widths.size() && !movable(taker)) ++taker;
+		if (taker == widths.size()) return result;
+	}
 	// The columns that give, the nearest first, and how much each can give before the wall and past it.
 	std::vector<size_t> order;
 	if (delta > 0) {
-		for (size_t column = divider + 1; column < widths.size(); ++column) order.push_back(column);
+		for (size_t column = divider + 1; column < widths.size(); ++column) {
+			if (movable(column)) order.push_back(column);
+		}
 	} else {
-		for (size_t column = divider + 1; column-- > 0;) order.push_back(column);
+		for (size_t column = divider + 1; column-- > 0;) {
+			if (movable(column)) order.push_back(column);
+		}
 	}
+	if (order.empty()) return result;
 	std::vector<int> before(order.size());
 	std::vector<int> past(order.size());
 	for (size_t index = 0; index < order.size(); ++index) {
 		const size_t column = order[index];
 		const int width = widths[column];
-		const bool touching = index == 0;
+		const bool touching = column == (delta > 0 ? divider + 1 : divider);
 		const int floor = !touching ? (std::min)(width, fits[column]) : width >= fits[column] ? fits[column] : (std::min)(feel.minimum, width);
 		before[index] = (std::max)(0, width - floor);
 		if (feel.beyondWall && !fixedContent[column]) past[index] = (std::max)(0, floor - (std::min)(feel.minimum, floor));
@@ -130,13 +193,14 @@ inline std::vector<int> PushDivider(const std::vector<int>& widths, const std::v
 		result[order[index]] -= give;
 		left -= give;
 	}
-	result[delta > 0 ? divider : divider + 1] += moved - left;
+	result[taker] += moved - left;
 	return result;
 }
 
 // Without catches and with nothing given past the wall.
-inline std::vector<int> PushDivider(const std::vector<int>& widths, const std::vector<int>& fits, size_t divider, int delta, int minimum) {
+inline std::vector<int> PushDivider(const std::vector<int>& widths, const std::vector<int>& fits, size_t divider, int delta, int minimum,
+	const std::vector<bool>& locked = {}) {
 	PushFeel feel;
 	feel.minimum = minimum;
-	return PushDivider(widths, fits, std::vector<bool>(widths.size(), false), divider, delta, feel);
+	return PushDivider(widths, fits, std::vector<bool>(widths.size(), false), divider, delta, feel, locked);
 }

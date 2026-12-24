@@ -26,6 +26,11 @@ inline double EaseOut(double t) {
 	return 1 - left * left * left;
 }
 
+// Slow at both ends: from one resting place to another (smoothstep).
+inline double EaseInOut(double t) {
+	return t * t * (3 - 2 * t);
+}
+
 // A cover that arrived at arrivedMs comes in from see-through, from 0 to 255. One that arrived at 0 (it took the place
 // of the same cover at another size, which was already shown) is there at once.
 inline int FadeInOpacity(double arrivedMs, double nowMs, double durationMs) {
@@ -76,4 +81,38 @@ private:
 	std::vector<int> m_to;
 	double m_startMs;
 	double m_durationMs;
+};
+
+// Where the covers still fading in were drawn, in window coordinates: the next frame draws those places again, not the
+// whole panel. A cover drawn again while it fades is noted again, so each frame notes where the next one draws. The
+// places move with the rows when the view scrolls by moving pixels, so a cover moved that way is still drawn again.
+struct EffectRect {
+	int left = 0;
+	int top = 0;
+	int right = 0;
+	int bottom = 0;
+	bool operator==(const EffectRect&) const = default;
+};
+
+class FadingPlaces {
+public:
+	void Note(EffectRect rect) {
+		if (std::find(m_places.begin(), m_places.end(), rect) == m_places.end()) m_places.push_back(rect);
+	}
+	// The content moved by dx, dy (the rows by -dx, -dy on the window). A place inside one of the still places (a cover
+	// kept below a pinned header) stays where it is.
+	void ViewMoved(int dx, int dy, const std::vector<EffectRect>& still = {}) {
+		for (EffectRect& place : m_places) {
+			const bool stays = std::any_of(still.begin(), still.end(), [&](const EffectRect& box) {
+				return place.left >= box.left && place.top >= box.top && place.right <= box.right && place.bottom <= box.bottom;
+			});
+			if (!stays) place = { place.left - dx, place.top - dy, place.right - dx, place.bottom - dy };
+		}
+	}
+	bool Empty() const { return m_places.empty(); }
+	// The places to draw again in this frame; the list starts empty for the next.
+	std::vector<EffectRect> Take() { return std::exchange(m_places, {}); }
+
+private:
+	std::vector<EffectRect> m_places;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,17 +25,27 @@ std::string ColumnTitle(const ColumnDef& def);
 // "12 tracks" in the current language.
 std::string TrackCount(size_t tracks);
 
-// The texts of a dialog's controls, kept in English so the dialog can be shown again in another language.
+// The texts of a dialog's controls, kept in English so the dialog is shown again in another language when
+// SetUiLanguage changes it: every dialog that is open, the Preferences pages behind the one in front too.
 // After each translation the labels are fitted to their text (label_fit.h): the dialogs are laid out for English,
 // and a shorter translation would leave a gap between a label or check box and the control after it.
 class DialogTexts {
 public:
+	DialogTexts();
+	~DialogTexts();
+	DialogTexts(const DialogTexts&) = delete;
+	DialogTexts& operator=(const DialogTexts&) = delete;
+
 	// Reads the English texts and places from the dialog template's controls and shows them in the current language.
-	void Translate(HWND dialog);
+	// languageChanged runs after they were shown again in a new language, for the texts the dialog wrote itself:
+	// list titles, the choices of a combo box, a text set over the template's.
+	void Translate(HWND dialog, std::function<void()> languageChanged = {});
+
+private:
+	friend void SetUiLanguage(UiLanguage language);
 	// Shows the read texts again in the current language and fits the labels to them.
 	void Retranslate();
 
-private:
 	struct Control {
 		HWND window;
 		RECT englishPlace;  // in dialog client coordinates, as the template laid it out
@@ -47,5 +58,6 @@ private:
 	void FitLabels();
 
 	HWND m_dialog = nullptr;
+	std::function<void()> m_languageChanged;
 	std::vector<Control> m_controls;
 };
